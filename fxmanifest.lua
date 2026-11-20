@@ -8,7 +8,7 @@ version '1.6.0'
 
 -- Resources load the API with: shared_script '@yecoyz_core/import.lua' and dependency 'yecoyz_core'.
 shared_scripts { 'config.lua', 'shared/framework.lua' }
-server_scripts { 'server/framework.lua', 'server/inventory.lua', 'server/company.lua', 'server/events.lua', 'server/exports.lua', 'server/version.lua' }
+server_scripts { 'server/framework.lua', 'server/inventory.lua', 'server/company.lua', 'server/rep.lua', 'server/events.lua', 'server/exports.lua', 'server/version.lua' }
 client_scripts {
     'client/framework.lua', 'client/ui.lua', 'client/notify.lua', 'client/controls.lua', 'client/interact.lua',
     'client/events.lua', 'client/demo.lua', 'client/exports.lua',

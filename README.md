@@ -132,6 +132,31 @@ Job grades, employees, company accounts and owned vehicles. These read the frame
 | `GetPhoneSystem()` | The phone script numbers are read from, or `'none'` |
 | `GetGarageSystem()` | The garage script in use (`Config.Garage`) |
 
+### Reputation
+
+Points per character on named tracks, shared by every resource. `'street'` is the player's name on the street, used by
+the yecoyz underworld scripts; any other name (letters, digits, `_`, up to 32 characters) works too. Stored in the
+`yecoyz_core_rep` table when oxmysql runs (created by itself), otherwise in the resource's KVP store. With oxmysql,
+the first read of a character waits for the database, so call these from a thread.
+
+| Function | Returns |
+|---|---|
+| `GetRep(source, track)` | The player's points, or `nil` when there's no character or the track name is invalid |
+| `AddRep(source, track, amount, reason?)` | Adds points (negative removes). Fractions are dropped and the result stays within the track's `Min` / `Max`. Returns the new value, or `nil` and `'no_character'`, `'invalid_track'` or `'invalid_amount'` |
+| `SetRep(source, track, value, reason?)` | Sets the points. Same returns as `AddRep` |
+| `GetRepByIdentifier(identifier, track)` / `AddRepByIdentifier(...)` / `SetRepByIdentifier(...)` | The same by character identifier, online or offline (`'invalid_identifier'` instead of `'no_character'`) |
+
+Every change fires the server event `yecoyz_core:server:repChanged` with `(source or nil, identifier, track, value, delta, reason)`:
+
+```lua
+AddEventHandler('yecoyz_core:server:repChanged', function(source, identifier, track, value, delta, reason)
+    if track == 'street' and delta > 0 then --[[ ... ]] end
+end)
+```
+
+`Config.Rep` sets the default limits and, per track, `Min`, `Max` and `Decay = { PerDay, AfterDays }`: points lost
+per day once `AfterDays` have passed without a gain (`PerDay = 0`, the default, turns it off).
+
 ## Client API
 
 | Function | Returns |
@@ -236,11 +261,12 @@ Core.OnJobUpdated(function(source, job, lastJob) end)  -- server; client: functi
 ```
 
 Event names: `yecoyz_core:server:playerLoaded`, `:playerUnloaded`, `:jobUpdated`, and the same names with `client`.
+The server also has `yecoyz_core:server:repChanged` (see [Reputation](#reputation)).
 
 ## Config
 
 `config.lua`: `Framework` and `Inventory` are `'auto'` by default and `Notify` is `'yecoyz'`. There's also the default
-notification title and duration, the `Interact` settings (key, distance, scan rate), `BossGrades` (ESX grade names that count as boss, since ESX jobs have no boss flag), `Society` (which banking script holds company accounts), the cash item
+notification title and duration, the `Interact` settings (key, distance, scan rate), `BossGrades` (ESX grade names that count as boss, since ESX jobs have no boss flag), `Society` (which banking script holds company accounts), `Rep` (reputation limits and decay), the cash item
 used without a framework, `VersionCheck` and `Debug`.
 
 ## Update notices

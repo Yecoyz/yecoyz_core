@@ -66,6 +66,22 @@ Config = {
     -- Item used for cash when there is no framework but ox_inventory runs.
     MoneyItem = 'money',
 
+    -- Reputation (GetRep / AddRep / SetRep): points per character on named tracks, shared by every resource. Any track
+    -- name works; tracks listed here get their own limits and decay. 'street' is the player's name on the street, used
+    -- by the yecoyz underworld scripts. Stored in MySQL (yecoyz_core_rep) when oxmysql runs, else in the KVP store.
+    Rep = {
+        Default = { Min = 0, Max = 100000 }, -- limits for tracks not listed below (Max = nil: no upper limit)
+        Tracks = {
+            street = {
+                Min = 0,
+                Max = 100000,
+                -- Points lost per day without gaining any, once AfterDays have passed since the last gain.
+                -- PerDay = 0 turns decay off.
+                Decay = { PerDay = 0, AfterDays = 7 },
+            },
+        },
+    },
+
     -- Print a console notice when a yecoyz_* resource has a newer version on yecoyz.com (checked on start).
     VersionCheck = true,
 
