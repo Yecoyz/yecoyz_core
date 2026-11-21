@@ -74,6 +74,62 @@ function S.RemoveItem(source, item, count, metadata)
     return player.Functions.RemoveItem(item, count) ~= false
 end
 
+-- Every stack of an item a player carries, with its slot and metadata (for unique items such as a phone with its own
+-- number). ox_inventory and the QBCore / Qbox inventory keep metadata; the ESX inventory has none, so there it is one
+-- entry with the count, no slot and empty metadata.
+--   Core.GetItemsByName(source, 'burner') -> { { slot = 3, count = 1, metadata = { serial = 'B7F3' } } }
+local function bySlot(a, b) return (a.slot or 0) < (b.slot or 0) end
+function S.GetItemsByName(source, item)
+    if type(item) ~= 'string' then return {} end
+    local list = {}
+    if ox() then
+        local found = exports.ox_inventory:Search(source, 'slots', item)
+        for _, data in pairs(type(found) == 'table' and found or {}) do
+            list[#list + 1] = { slot = data.slot, count = data.count or 1, metadata = data.metadata or {} }
+        end
+        table.sort(list, bySlot)
+        return list
+    end
+    local player = S.GetPlayer(source)
+    if not player then return list end
+    if fw == 'esx' then
+        local count = S.GetItemCount(source, item)
+        if count > 0 then list[1] = { count = count, metadata = {} } end
+        return list
+    end
+    local items = player.PlayerData and player.PlayerData.items or {}
+    for key, data in pairs(items) do
+        if type(data) == 'table' and data.name == item then
+            list[#list + 1] = { slot = data.slot or key, count = data.amount or data.count or 1, metadata = data.info or {} }
+        end
+    end
+    table.sort(list, bySlot)
+    return list
+end
+
+-- Replaces the metadata of the item in a player's slot. ox_inventory and the QBCore / Qbox inventory; false
+-- otherwise (the ESX inventory has no metadata) or when the slot is empty.
+function S.SetItemMetadata(source, slot, metadata)
+    if math.type(slot) ~= 'integer' or type(metadata) ~= 'table' then return false end
+    if ox() then
+        if not exports.ox_inventory:GetSlot(source, slot) then return false end
+        exports.ox_inventory:SetMetadata(source, slot, metadata)
+        return true
+    end
+    if fw ~= 'qb' and fw ~= 'qbox' then return false end
+    local player = S.GetPlayer(source)
+    local items = player and player.PlayerData and player.PlayerData.items
+    if type(items) ~= 'table' then return false end
+    for key, data in pairs(items) do
+        if type(data) == 'table' and (data.slot or key) == slot then
+            data.info = metadata
+            player.Functions.SetPlayerData('items', items)
+            return true
+        end
+    end
+    return false
+end
+
 -- Usable item through the framework: cb(source, item). With ox_inventory, items are made usable in its item
 -- definitions (client export), but ox_inventory also runs ESX / QBCore usable items through its bridge.
 function S.RegisterUsableItem(item, cb)

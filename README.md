@@ -102,6 +102,8 @@ Core.Callback.Trigger('yecoyz_radar:getPlate', source, function(plate) end)
 | `GetItemCount(source, item, metadata)` | ox_inventory, otherwise the framework inventory |
 | `HasItem(source, item, count, metadata)` | `item` can be a list: true if they have any of them |
 | `CanCarryItem` / `AddItem` / `RemoveItem` `(source, item, count, metadata)` | `RemoveItem` only removes when the player has enough |
+| `GetItemsByName(source, item)` | Every stack of the item: `{ { slot, count, metadata } }`. ox_inventory and the QBCore / Qbox inventory; ESX gives one entry with the count, no slot |
+| `SetItemMetadata(source, slot, metadata)` | Replaces the metadata of the item in a slot. ox_inventory and the QBCore / Qbox inventory; `false` otherwise |
 | `RegisterUsableItem(item, fn(source, data))` | Framework usable item (ox_inventory items are set in its item data) |
 | `OpenStash(source, id, { label, slots, weight })` | Opens a shared stash for the player (made on first use). ox_inventory or qb-inventory 2.x; false otherwise |
 | `Notify(source, message, type, duration, title, icon)` | `type`: `'info'`, `'success'`, `'error'` or `'warning'` |
