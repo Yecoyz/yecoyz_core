@@ -511,22 +511,10 @@ end
 ---------------------------------------------------------------------------------------------------------------------
 -- Garages. Config.Garage.System picks the garage script; vehicles are put straight in a garage so they show up there.
 ---------------------------------------------------------------------------------------------------------------------
-local garageSystems = { 'jg-advancedgarages', 'zyke_garages', 'qbx_garages', 'qb-garages', 'esx_garage' }
-local garageAlias = { esx_garages = 'esx_garage' }
 local garageSystem
 
 local function garageName()
-    if garageSystem then return garageSystem end
-    local wanted = Config.Garage and Config.Garage.System or 'auto'
-    wanted = garageAlias[wanted] or wanted
-    if wanted ~= 'auto' then
-        garageSystem = wanted
-    else
-        garageSystem = 'default'
-        for _, name in ipairs(garageSystems) do
-            if Core.IsRunning(name) or (name == 'esx_garage' and Core.IsRunning('esx_garages')) then garageSystem = name break end
-        end
-    end
+    if not garageSystem then garageSystem = Core.DetectGarage() end
     return garageSystem
 end
 
@@ -709,9 +697,92 @@ function S.GiveJobVehicle(source, job, model, plate, garage, minGrade)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
+-- Garages at a spot. A resource puts a garage where it wants one (a gang's garage, a hideout): players keep their own
+-- vehicles there through the garage script. On the client, Core.OpenGarage(id) lists them and Core.StoreInGarage(id)
+-- parks the vehicle the player drives.
+--   zyke_garages        a dynamic garage, made here (and again when zyke_garages restarts)
+--   jg-advancedgarages  a private garage named after the id; it needs no registration
+-- Other garage scripts can't: RegisterGarage returns false and 'unsupported'.
+---------------------------------------------------------------------------------------------------------------------
+local spotGarages = {} -- [id] = { owner, label, spawn, shared, types, canAccess }
+
+local function registerZyke(id, g)
+    local ok, result = pcall(function()
+        return exports.zyke_garages:RegisterDynamicGarage({
+            id = id, label = g.label, players = {}, shared = g.shared, enabled = true,
+            canAccess = function(source)
+                if not g.canAccess then return true end
+                local fine, allowed = pcall(g.canAccess, source)
+                return fine and allowed == true
+            end,
+            allowedTypes = g.types,
+            spawnPositions = { { x = g.spawn.x, y = g.spawn.y, z = g.spawn.z, w = g.spawn.w } },
+            blip = { enabled = false },
+        })
+    end)
+    if not ok or type(result) ~= 'table' or not result.success then
+        print(('^1[yecoyz_core] zyke_garages could not make garage %s: %s^7'):format(id, ok and tostring(result and result.reason) or tostring(result)))
+        return false
+    end
+    return true
+end
+
+--- Whether the garage script can keep players' vehicles in a garage put anywhere.
+function S.SupportsSpotGarages() return Core.SpotGarageSystems[garageName()] == true end
+
+-- Makes (or moves) a garage at a spot. id = a unique string ('yecoyz_gangs:12'), data = { label, spawn = { x, y, z,
+-- w }, canAccess = function(source) -> bool (nil = everyone), shared = false (true: everyone with access sees every
+-- vehicle in it; zyke_garages), types = { 'automobile', 'bike' } (zyke_garages) }.
+-- Returns true, or false and 'invalid' / 'unsupported' / 'failed'.
+function S.RegisterGarage(id, data)
+    if type(id) ~= 'string' or id == '' or type(data) ~= 'table' or type(data.spawn) ~= 'table' then return false, 'invalid' end
+    local spawn = data.spawn
+    local x, y, z, w = tonumber(spawn.x), tonumber(spawn.y), tonumber(spawn.z), tonumber(spawn.w or spawn.h) or 0.0
+    if not x or not y or not z then return false, 'invalid' end
+    local system = garageName()
+    if not Core.SpotGarageSystems[system] then return false, 'unsupported' end
+    local g = {
+        owner = GetInvokingResource() or Core.Name, label = tostring(data.label or id),
+        spawn = { x = x, y = y, z = z, w = w }, shared = data.shared == true,
+        types = type(data.types) == 'table' and data.types or { 'automobile', 'bike' },
+        canAccess = data.canAccess,
+    }
+    spotGarages[id] = g
+    if system == 'zyke_garages' then
+        if not registerZyke(id, g) then return false, 'failed' end
+    end
+    return true
+end
+
+-- Takes a garage away again. Vehicles parked in it stay the players' (the garage script decides where they show up).
+function S.RemoveGarage(id)
+    local g = spotGarages[id]
+    if not g then return false end
+    spotGarages[id] = nil
+    if garageName() == 'zyke_garages' then
+        pcall(function() exports.zyke_garages:UnregisterDynamicGarage(id) end)
+    end
+    return true
+end
+
+AddEventHandler('onResourceStart', function(name)
+    if name ~= 'zyke_garages' or garageName() ~= 'zyke_garages' then return end
+    CreateThread(function()
+        Wait(2000)
+        for id, g in pairs(spotGarages) do registerZyke(id, g) end
+    end)
+end)
+
+AddEventHandler('onResourceStop', function(name)
+    for id, g in pairs(spotGarages) do
+        if g.owner == name then S.RemoveGarage(id) end
+    end
+end)
+
+---------------------------------------------------------------------------------------------------------------------
 -- Vehicle keys. Config.VehicleKeys picks the key script; 'auto' finds the first running one.
 ---------------------------------------------------------------------------------------------------------------------
-local keySystems = { 'qbx_vehiclekeys', 'wasabi_carlock', 'Renewed-Vehiclekeys', 'qb-vehiclekeys' }
+local keySystems = { 'zyke_vehiclekeys', 'qbx_vehiclekeys', 'wasabi_carlock', 'Renewed-Vehiclekeys', 'qb-vehiclekeys' }
 
 local function keySystem()
     local wanted = Config.VehicleKeys or 'auto'
@@ -737,7 +808,10 @@ function S.GiveVehicleKeys(source, netId, plate)
 
     local system = keySystem()
     local ok, result = pcall(function()
-        if system == 'qbx_vehiclekeys' then
+        if system == 'zyke_vehiclekeys' then
+            -- A key for as long as the vehicle is out, not a key item to keep.
+            return exports.zyke_vehiclekeys:GiveTemporaryKey(source, plate, true, true) ~= false
+        elseif system == 'qbx_vehiclekeys' then
             -- false when the player has the keys already
             exports.qbx_vehiclekeys:GiveKeys(source, vehicle)
             return true

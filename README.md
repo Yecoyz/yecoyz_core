@@ -127,11 +127,14 @@ Job grades, employees, company accounts and owned vehicles. These read the frame
 | `GeneratePlate(prefix)` / `IsPlateTaken(plate)` | A free 8 character plate |
 | `GiveVehicle(source, model, plate, job, garage?)` | Puts the vehicle in the player's garage. Returns `true`, the garage id and the garage's name. Works with jg-advancedgarages, zyke_garages, qbx_garages, qb-garages and esx_garage (`Config.Garage`), else only the framework's vehicle table |
 | `GiveJobVehicle(source, job, model, plate, garage?, minGrade?)` | Puts the vehicle in the job's work garage. zyke_garages and jg-advancedgarages make the job the owner; qbx_garages, qb-garages and esx_garage park it in / mark it for the job garage (`Config.Garage.JobGarages`). Returns `true`, the garage id and name |
-| `GiveVehicleKeys(source, netId, plate?)` | Gives the player the keys of a spawned vehicle with qbx_vehiclekeys, wasabi_carlock, Renewed-Vehiclekeys or qb-vehiclekeys (`Config.VehicleKeys`). Returns `true` when a key script took it |
+| `GiveVehicleKeys(source, netId, plate?)` | Gives the player the keys of a spawned vehicle with zyke_vehiclekeys (a temporary key), qbx_vehiclekeys, wasabi_carlock, Renewed-Vehiclekeys or qb-vehiclekeys (`Config.VehicleKeys`). Returns `true` when a key script took it |
 | `GetVehicleKeySystem()` | The key script `GiveVehicleKeys` uses, or `'none'` |
 | `GetPhoneNumber(source or identifier)` | The character's phone number, online or offline, from the phone script (sd-phone, `Config.Phone`) or else the framework. `nil` when there is none. `GetCharacter().phone` and `GetJobEmployees` use the phone script too |
 | `GetPhoneSystem()` | The phone script numbers are read from, or `'none'` |
 | `GetGarageSystem()` | The garage script in use (`Config.Garage`) |
+| `RegisterGarage(id, { label, spawn = { x, y, z, w }, canAccess?, shared?, types? })` | A garage at a spot the resource picks (a gang garage, a hideout) where players keep their own vehicles. `canAccess(source)` decides who may use it (nil = everyone). zyke_garages (a dynamic garage, made again when zyke_garages restarts) and jg-advancedgarages (a private garage named after the id). Returns `true`, or `false` and `'invalid'` / `'unsupported'` / `'failed'`. Removed when the resource that made it stops |
+| `RemoveGarage(id)` | Takes that garage away again |
+| `SupportsSpotGarages()` | Whether the garage script can do `RegisterGarage` |
 
 ### Reputation
 
@@ -175,6 +178,9 @@ per day once `AfterDays` have passed without a gain (`PerDay = 0`, the default, 
 | `IsUIReady()` | The NUI page has loaded (messages sent before that are queued) |
 | `ShowControls(rows, title, id)` / `HideControls(id)` | See [Controls card](#controls-card) |
 | `DisableSpawnManager()` | Turns off spawnmanager's auto spawn |
+| `OpenGarage(id, spawn, { type? })` / `StoreInGarage(id, { type? })` | The garage script's list of the player's vehicles in a garage made with `RegisterGarage`, or parks the vehicle they drive there. `true` when the garage script took it |
+| `SupportsSpotGarages()` | Same as the server |
+| `SetVehicleFuel(vehicle, level)` / `GetFuelSystem()` | Fills a vehicle (0-100) through ox_fuel, LegacyFuel, cdn-fuel, ps-fuel, lc_fuel, rcore_fuel, Renewed-Fuel or lyre_fuel (`Config.Fuel`), and the game's own level |
 
 ## Notifications
 

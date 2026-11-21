@@ -55,8 +55,14 @@ Config = {
     },
 
     -- Key script used when a resource gives a player the keys of a vehicle it spawned (GiveVehicleKeys). 'auto' picks
-    -- the first running one of qbx_vehiclekeys, wasabi_carlock, Renewed-Vehiclekeys and qb-vehiclekeys, else none.
-    VehicleKeys = 'auto', -- 'auto' | 'none' | 'qbx_vehiclekeys' | 'wasabi_carlock' | 'Renewed-Vehiclekeys' | 'qb-vehiclekeys'
+    -- the first running one of zyke_vehiclekeys, qbx_vehiclekeys, wasabi_carlock, Renewed-Vehiclekeys and
+    -- qb-vehiclekeys, else none.
+    VehicleKeys = 'auto', -- 'auto' | 'none' | 'zyke_vehiclekeys' | 'qbx_vehiclekeys' | 'wasabi_carlock' | 'Renewed-Vehiclekeys' | 'qb-vehiclekeys'
+
+    -- Fuel script used when a resource fills a vehicle it spawned (client SetVehicleFuel). 'auto' picks the first
+    -- running one of ox_fuel, LegacyFuel, cdn-fuel, ps-fuel, lc_fuel, rcore_fuel, Renewed-Fuel and lyre_fuel, else the
+    -- game's own fuel level.
+    Fuel = 'auto', -- 'auto' | 'none' | 'ox_fuel' | 'LegacyFuel' | 'cdn-fuel' | 'ps-fuel' | 'lc_fuel' | 'rcore_fuel' | 'Renewed-Fuel' | 'lyre_fuel'
 
     -- Phone script phone numbers are read from (GetPhoneNumber, GetCharacter().phone, GetJobEmployees). 'auto' uses
     -- sd-phone when it runs, else the framework's number. With sd-phone's SIM cards on, a number is only known while

@@ -31,6 +31,24 @@ function Core.UsesOxInventory()
     return running('ox_inventory')
 end
 
+-- The garage script (Config.Garage.System): 'jg-advancedgarages', 'zyke_garages', 'qbx_garages', 'qb-garages',
+-- 'esx_garage' or 'default'. Same answer on the server and the client.
+local garageSystems = { 'jg-advancedgarages', 'zyke_garages', 'qbx_garages', 'qb-garages', 'esx_garage' }
+local garageAlias = { esx_garages = 'esx_garage' }
+function Core.DetectGarage()
+    local wanted = Config.Garage and Config.Garage.System or 'auto'
+    wanted = garageAlias[wanted] or wanted
+    if wanted ~= 'auto' then return wanted end
+    for _, name in ipairs(garageSystems) do
+        if running(name) or (name == 'esx_garage' and running('esx_garages')) then return name end
+    end
+    return 'default'
+end
+
+-- Garage scripts that keep a player's own vehicles in a garage a resource puts anywhere (RegisterGarage /
+-- OpenGarage / StoreInGarage).
+Core.SpotGarageSystems = { ['zyke_garages'] = true, ['jg-advancedgarages'] = true }
+
 function Core.Debug(...)
     if Config.Debug then print(('[%s]'):format(Core.Name), ...) end
 end
