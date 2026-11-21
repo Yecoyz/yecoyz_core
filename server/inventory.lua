@@ -90,3 +90,27 @@ function S.RegisterUsableItem(item, cb)
     end
     return false
 end
+
+-- Shared stashes (a gang safe, a business locker). The stash is made the first time it is opened.
+--   Core.OpenStash(source, 'gang_12', { label = 'Grove safe', slots = 50, weight = 200000 })  -> true when it opened
+-- ox_inventory (forceOpenInventory) and qb-inventory 2.x (OpenInventory); other inventories return false.
+local stashes = {}
+function S.OpenStash(source, id, data)
+    if type(id) ~= 'string' or id == '' then return false end
+    data = type(data) == 'table' and data or {}
+    local label, slots, weight = data.label or id, tonumber(data.slots) or 50, tonumber(data.weight) or 100000
+    if ox() then
+        if not stashes[id] then
+            exports.ox_inventory:RegisterStash(id, label, slots, weight)
+            stashes[id] = true
+        end
+        return exports.ox_inventory:forceOpenInventory(source, 'stash', id) ~= false
+    end
+    if GetResourceState('qb-inventory') == 'started' then
+        local ok = pcall(function()
+            exports['qb-inventory']:OpenInventory(source, id, { label = label, maxweight = weight, slots = slots })
+        end)
+        return ok
+    end
+    return false
+end

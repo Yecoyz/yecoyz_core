@@ -103,6 +103,7 @@ Core.Callback.Trigger('yecoyz_radar:getPlate', source, function(plate) end)
 | `HasItem(source, item, count, metadata)` | `item` can be a list: true if they have any of them |
 | `CanCarryItem` / `AddItem` / `RemoveItem` `(source, item, count, metadata)` | `RemoveItem` only removes when the player has enough |
 | `RegisterUsableItem(item, fn(source, data))` | Framework usable item (ox_inventory items are set in its item data) |
+| `OpenStash(source, id, { label, slots, weight })` | Opens a shared stash for the player (made on first use). ox_inventory or qb-inventory 2.x; false otherwise |
 | `Notify(source, message, type, duration, title, icon)` | `type`: `'info'`, `'success'`, `'error'` or `'warning'` |
 | `HasPermission(source, permission)` | Ace, or the ESX group / QBCore permission |
 | `Login(source, identifier, data)` / `Logout(source)` | For multicharacter: ESX `identifier` is the prefix (`char1`), QB / Qbox the citizenid |
