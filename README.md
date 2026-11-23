@@ -183,6 +183,7 @@ per day once `AfterDays` have passed without a gain (`PerDay = 0`, the default, 
 | `OpenGarage(id, spawn, { type? })` / `StoreInGarage(id, { type? })` | The garage script's list of the player's vehicles in a garage made with `RegisterGarage`, or parks the vehicle they drive there. `true` when the garage script took it |
 | `SupportsSpotGarages()` | Same as the server |
 | `SetVehicleFuel(vehicle, level)` / `GetFuelSystem()` | Fills a vehicle (0-100) through ox_fuel, LegacyFuel, cdn-fuel, ps-fuel, lc_fuel, rcore_fuel, Renewed-Fuel or lyre_fuel (`Config.Fuel`), and the game's own level |
+| `GetClothing(ped?)` / `SetClothing(clothing, ped?)` / `IsWearing(clothing, ped?)` / `GetClothingBody(ped?)` | Clothes only (components and props, never face, hair or tattoos), for outfits: `{ body = 'male' \| 'female' \| 'other', components = { ['11'] = { d, t } }, props = { ['0'] = { d = -1 } } }`. Works next to any clothing script and saves nothing in it. `SetClothing` fires `yecoyz_core:client:clothingChanged` |
 
 ## Notifications
 
