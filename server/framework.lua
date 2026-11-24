@@ -268,8 +268,21 @@ local function esxAccount(account)
     return account
 end
 
+--- ESX with ox_inventory: cash and dirty money are ox items, and ox writes the item counts back over the ESX
+--- accounts on every inventory change. ESX only passes the accounts in the `inventory:accounts` convar (default just
+--- money) on to ox, so black_money paid through ESX was lost at the next sync. Any account that is an ox item (not
+--- bank) is read and changed through ox_inventory instead; ox then updates the ESX account itself.
+local function oxAccountItem(account)
+    if not ESX or account == 'bank' or not Core.UsesOxInventory() then return nil end
+    local name = esxAccount(account)
+    local ok, item = pcall(function() return exports.ox_inventory:Items(name) end)
+    return ok and item and name or nil
+end
+
 function S.GetMoney(source, account)
     account = account or 'cash'
+    local item = oxAccountItem(account)
+    if item then return exports.ox_inventory:GetItemCount(source, item) or 0 end
     if fw == 'standalone' then
         if account == 'cash' and Core.UsesOxInventory() then return exports.ox_inventory:GetItemCount(source, Config.MoneyItem) or 0 end
         return 0
@@ -291,6 +304,8 @@ function S.AddMoney(source, amount, account, reason)
         if account == 'cash' and Core.UsesOxInventory() then return exports.ox_inventory:AddItem(source, Config.MoneyItem, amount) == true end
         return false
     end
+    local item = oxAccountItem(account)
+    if item then return exports.ox_inventory:AddItem(source, item, amount) == true end
     local player = S.GetPlayer(source)
     if not player then return false end
     if ESX then
@@ -306,6 +321,8 @@ function S.RemoveMoney(source, amount, account, reason)
     if amount <= 0 then return true end
     account = account or 'cash'
     if S.GetMoney(source, account) < amount then return false end
+    local item = oxAccountItem(account)
+    if item then return exports.ox_inventory:RemoveItem(source, item, amount) == true end
     if fw == 'standalone' then
         return Core.UsesOxInventory() and exports.ox_inventory:RemoveItem(source, Config.MoneyItem, amount) == true
     end
