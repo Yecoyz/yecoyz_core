@@ -170,3 +170,25 @@ function S.OpenStash(source, id, data)
     end
     return false
 end
+
+-- Puts items into a shared stash (made first if needed), e.g. a gang's earnings into its safe.
+--   Core.AddStashItem('gang_12', 'weed_bag', 5, nil, { label = 'Grove safe', slots = 50, weight = 200000 })
+-- -> true when they went in. ox_inventory and qb-inventory 2.x; other inventories return false.
+function S.AddStashItem(id, item, count, metadata, data)
+    count = math.tointeger(tonumber(count)) or 0
+    if type(id) ~= 'string' or id == '' or type(item) ~= 'string' or count <= 0 then return false end
+    data = type(data) == 'table' and data or {}
+    if ox() then
+        if not stashes[id] then
+            exports.ox_inventory:RegisterStash(id, data.label or id, tonumber(data.slots) or 50, tonumber(data.weight) or 100000)
+            stashes[id] = true
+        end
+        local ok, added = pcall(exports.ox_inventory.AddItem, exports.ox_inventory, id, item, count, metadata)
+        return ok and added ~= false and added ~= nil
+    end
+    if GetResourceState('qb-inventory') == 'started' then
+        local ok, added = pcall(function() return exports['qb-inventory']:AddItem(id, item, count, false, metadata, 'stash') end)
+        return ok and added ~= false
+    end
+    return false
+end

@@ -106,6 +106,7 @@ Core.Callback.Trigger('yecoyz_radar:getPlate', source, function(plate) end)
 | `SetItemMetadata(source, slot, metadata)` | Replaces the metadata of the item in a slot. ox_inventory and the QBCore / Qbox inventory; `false` otherwise |
 | `RegisterUsableItem(item, fn(source, data))` | Framework usable item (ox_inventory items are set in its item data) |
 | `OpenStash(source, id, { label, slots, weight })` | Opens a shared stash for the player (made on first use). ox_inventory or qb-inventory 2.x; false otherwise |
+| `AddStashItem(id, item, count, metadata, { label, slots, weight })` | Puts items into a shared stash (made first if needed). ox_inventory or qb-inventory 2.x; false otherwise |
 | `Notify(source, message, type, duration, title, icon)` | `type`: `'info'`, `'success'`, `'error'` or `'warning'` |
 | `HasPermission(source, permission)` | Ace, or the ESX group / QBCore permission |
 | `Dispatch({ title, message, coords, code?, radius?, jobs?, priority?, kind?, blip?, duration? })` | A police alert through the dispatch script in `Config.Dispatch` (`auto`: yecoyz_mdt, ps-dispatch, cd_dispatch, qs-dispatch, rcore_dispatch, lb-tablet), else the core's own alert (notification + blip with the search area for everyone with the jobs, on duty). `priority` `'low'`/`'medium'`/`'high'`, `radius` in metres, `duration` in seconds, `kind` is the yecoyz_mdt call kind. Always fires `yecoyz_core:server:dispatch (resource, data)`. Returns the system used, or false |
