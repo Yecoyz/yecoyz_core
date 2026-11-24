@@ -108,6 +108,8 @@ Core.Callback.Trigger('yecoyz_radar:getPlate', source, function(plate) end)
 | `OpenStash(source, id, { label, slots, weight })` | Opens a shared stash for the player (made on first use). ox_inventory or qb-inventory 2.x; false otherwise |
 | `Notify(source, message, type, duration, title, icon)` | `type`: `'info'`, `'success'`, `'error'` or `'warning'` |
 | `HasPermission(source, permission)` | Ace, or the ESX group / QBCore permission |
+| `Dispatch({ title, message, coords, code?, radius?, jobs?, priority?, kind?, blip?, duration? })` | A police alert through the dispatch script in `Config.Dispatch` (`auto`: yecoyz_mdt, ps-dispatch, cd_dispatch, qs-dispatch, rcore_dispatch, lb-tablet), else the core's own alert (notification + blip with the search area for everyone with the jobs, on duty). `priority` `'low'`/`'medium'`/`'high'`, `radius` in metres, `duration` in seconds, `kind` is the yecoyz_mdt call kind. Always fires `yecoyz_core:server:dispatch (resource, data)`. Returns the system used, or false |
+| `GetDispatchSystem()` | The dispatch script `Dispatch` uses: a resource name, `'core'` or `'none'` |
 | `Log(source, event, message, data?)` | A log line from any resource (`source` may be nil). Goes to Discord webhooks (batched; `Config.Logs`, or the convars `yecoyz_logs_webhook` / `yecoyz_logs_webhook_<resource>`), the console when `Config.Logs.Console`, and always the local event `yecoyz_core:server:log (resource, source, event, message, data, player)` for other logging scripts. `data` is a flat table shown as fields |
 | `Login(source, identifier, data)` / `Logout(source)` | For multicharacter: ESX `identifier` is the prefix (`char1`), QB / Qbox the citizenid |
 

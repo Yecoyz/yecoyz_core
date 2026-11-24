@@ -88,6 +88,19 @@ Config = {
         },
     },
 
+    -- Police alerts from every yecoyz resource (Core.Dispatch). 'auto' uses the first running of yecoyz_mdt,
+    -- ps-dispatch, cd_dispatch, qs-dispatch, rcore_dispatch and lb-tablet; with none of them the core sends its own
+    -- alert (a notification and a blip with the search area) to everyone with one of the Jobs. 'none' sends nothing
+    -- (the local event 'yecoyz_core:server:dispatch' still fires for your own script).
+    Dispatch = {
+        Enabled = true,
+        System = 'auto', -- 'auto' | 'core' | 'none' | 'yecoyz_mdt' | 'ps-dispatch' | 'cd_dispatch' | 'qs-dispatch' | 'rcore_dispatch' | 'lb-tablet'
+        Jobs = { 'police', 'sheriff' }, -- who gets alerts when a resource doesn't say
+        OnDutyOnly = true,              -- the core alert only goes to players on duty
+        Duration = 300,                 -- seconds an alert's blip stays
+        Blip = { sprite = 161, colour = 1, scale = 1.0 },
+    },
+
     -- Logs from every yecoyz resource (Core.Log). They go to Discord webhooks and/or the console, and always to the
     -- local event 'yecoyz_core:server:log' for other logging scripts. Keep webhooks out of shared files: the convars
     -- yecoyz_logs_webhook (everything) and yecoyz_logs_webhook_<resource> (one resource) win over Webhook / Webhooks.
