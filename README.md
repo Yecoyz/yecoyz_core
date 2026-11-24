@@ -108,6 +108,7 @@ Core.Callback.Trigger('yecoyz_radar:getPlate', source, function(plate) end)
 | `OpenStash(source, id, { label, slots, weight })` | Opens a shared stash for the player (made on first use). ox_inventory or qb-inventory 2.x; false otherwise |
 | `Notify(source, message, type, duration, title, icon)` | `type`: `'info'`, `'success'`, `'error'` or `'warning'` |
 | `HasPermission(source, permission)` | Ace, or the ESX group / QBCore permission |
+| `Log(source, event, message, data?)` | A log line from any resource (`source` may be nil). Goes to Discord webhooks (batched; `Config.Logs`, or the convars `yecoyz_logs_webhook` / `yecoyz_logs_webhook_<resource>`), the console when `Config.Logs.Console`, and always the local event `yecoyz_core:server:log (resource, source, event, message, data, player)` for other logging scripts. `data` is a flat table shown as fields |
 | `Login(source, identifier, data)` / `Logout(source)` | For multicharacter: ESX `identifier` is the prefix (`char1`), QB / Qbox the citizenid |
 
 ### Companies

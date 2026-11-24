@@ -88,6 +88,19 @@ Config = {
         },
     },
 
+    -- Logs from every yecoyz resource (Core.Log). They go to Discord webhooks and/or the console, and always to the
+    -- local event 'yecoyz_core:server:log' for other logging scripts. Keep webhooks out of shared files: the convars
+    -- yecoyz_logs_webhook (everything) and yecoyz_logs_webhook_<resource> (one resource) win over Webhook / Webhooks.
+    Logs = {
+        Enabled = true,
+        Console = false,          -- also print every log line in the server console
+        Webhook = '',             -- Discord webhook for every resource ('' = none)
+        Webhooks = {},            -- per resource: { yecoyz_drugsell = 'https://discord.com/api/webhooks/...' }
+        Resources = {},           -- turn one resource's logs off: { yecoyz_drugsell = false }
+        Username = 'Yecoyz logs', -- the name the webhook posts as
+        Color = 0x8C7B52,         -- embed colour; Colors = { sold = 0x4ADE80 } per event or resource
+    },
+
     -- Print a console notice when a yecoyz_* resource has a newer version on yecoyz.com (checked on start).
     VersionCheck = true,
 
