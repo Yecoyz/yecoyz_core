@@ -4,7 +4,7 @@ lua54 'yes'
 
 author 'Yecoyz'
 description 'Shared framework layer, callback system, notifications and interactions for the yecoyz resources'
-version '1.12.1'
+version '1.12.2'
 
 -- Resources load the API with: shared_script '@yecoyz_core/import.lua' and dependency 'yecoyz_core'.
 shared_scripts { 'config.lua', 'shared/framework.lua' }

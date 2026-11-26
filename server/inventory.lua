@@ -63,8 +63,13 @@ end
 -- Only removes when the player has enough.
 function S.RemoveItem(source, item, count, metadata)
     count = tonumber(count) or 1
+    if ox() then
+        -- ox removes only stacks whose metadata matches exactly, so count the same way: its loose match misses metadata
+        -- with lists in it (a weapon's components).
+        if (exports.ox_inventory:GetItemCount(source, item, metadata, metadata ~= nil) or 0) < count then return false end
+        return exports.ox_inventory:RemoveItem(source, item, count, metadata) == true
+    end
     if S.GetItemCount(source, item, metadata) < count then return false end
-    if ox() then return exports.ox_inventory:RemoveItem(source, item, count, metadata) == true end
     local player = S.GetPlayer(source)
     if not player then return false end
     if fw == 'esx' then
