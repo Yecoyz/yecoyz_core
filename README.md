@@ -178,6 +178,7 @@ per day once `AfterDays` have passed without a gain (`PerDay = 0`, the default, 
 | `GetCharacter()`, `GetName()`, `GetFullName()`, `GetSex()` | `GetSex()`: 0 male / 1 female |
 | `GetMoney(account)`, `GetItemCount(item)`, `HasItem(item, count)` | From the player data or ox_inventory. Do the real checks on the server. |
 | `GetCurrentWeapon()` | The weapon item in the player's hands: `{ name, slot, hash, metadata }`, or nil (ox_inventory, qb-weapons). Changes fire `yecoyz_core:client:weaponChanged (weapon\|nil)`, also when its metadata changes (ammo, durability) |
+| `SetInventoryBusy(state)` | Blocks the inventory (can't be opened, no item used, no reload) while `true`, e.g. while the hands are busy. ox_inventory `invBusy`, QBCore / Qbox `inv_busy`. Always set it back to `false` |
 | `Notify(message, type, duration, title, icon)` | The core's own notification UI by default (`Config.Notify`) |
 | `AddInteraction(data)` / `RemoveInteraction(id)` | See [Interactions](#interactions) |
 | `GetActiveInteraction()` | The menu on screen: `{ index, options = { { name, label } } }`, or nil |

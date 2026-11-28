@@ -173,3 +173,14 @@ elseif fw == 'qb' or fw == 'qbox' then
         weaponChanged(armed and data or nil)
     end)
 end
+
+-- Marks the inventory busy (true) or free (false): while busy it can't be opened and no item can be used (ox_inventory
+-- `invBusy`, the QBCore / Qbox `inv_busy` state). For a moment the player's hands are taken, e.g. clearing a jammed gun.
+function C.SetInventoryBusy(state)
+    state = state == true
+    if Core.UsesOxInventory() then
+        LocalPlayer.state:set('invBusy', state, false)
+    elseif fw == 'qb' or fw == 'qbox' then
+        LocalPlayer.state:set('inv_busy', state, true)
+    end
+end
