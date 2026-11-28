@@ -177,6 +177,7 @@ per day once `AfterDays` have passed without a gain (`PerDay = 0`, the default, 
 | `GetIdentifier()`, `GetJob()`, `HasJob(jobs, minGrade)` | Same shapes as the server |
 | `GetCharacter()`, `GetName()`, `GetFullName()`, `GetSex()` | `GetSex()`: 0 male / 1 female |
 | `GetMoney(account)`, `GetItemCount(item)`, `HasItem(item, count)` | From the player data or ox_inventory. Do the real checks on the server. |
+| `GetCurrentWeapon()` | The weapon item in the player's hands: `{ name, slot, hash, metadata }`, or nil (ox_inventory, qb-weapons). Changes fire `yecoyz_core:client:weaponChanged (weapon\|nil)`, also when its metadata changes (ammo, durability) |
 | `Notify(message, type, duration, title, icon)` | The core's own notification UI by default (`Config.Notify`) |
 | `AddInteraction(data)` / `RemoveInteraction(id)` | See [Interactions](#interactions) |
 | `GetActiveInteraction()` | The menu on screen: `{ index, options = { { name, label } } }`, or nil |
@@ -275,6 +276,7 @@ Core.OnJobUpdated(function(source, job, lastJob) end)  -- server; client: functi
 ```
 
 Event names: `yecoyz_core:server:playerLoaded`, `:playerUnloaded`, `:jobUpdated`, and the same names with `client`.
+The client also has `yecoyz_core:client:weaponChanged (weapon|nil)` (see `GetCurrentWeapon`).
 The server also has `yecoyz_core:server:repChanged` (see [Reputation](#reputation)).
 
 ## Config

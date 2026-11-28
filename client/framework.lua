@@ -138,3 +138,38 @@ function C.HasItem(item, count, metadata)
     end
     return C.GetItemCount(item, metadata) >= count
 end
+
+-- The weapon item in the player's hands: { name, slot, hash, metadata }, or nil. ox_inventory and the QBCore / Qbox
+-- weapon scripts (qb-weapons) know which item it is; without them it is nil. Changes fire
+-- `yecoyz_core:client:weaponChanged (weapon|nil)`, also when the weapon's metadata changes (ammo, durability).
+local current
+local function weaponOf(item)
+    if type(item) ~= 'table' or type(item.name) ~= 'string' then return nil end
+    return {
+        name = item.name,
+        slot = item.slot,
+        hash = item.hash or joaat(item.name),
+        metadata = item.metadata or item.info or {},
+    }
+end
+
+local function weaponChanged(item)
+    current = weaponOf(item)
+    TriggerEvent('yecoyz_core:client:weaponChanged', current)
+end
+
+function C.GetCurrentWeapon()
+    if Core.UsesOxInventory() then
+        local ok, item = pcall(function() return exports.ox_inventory:getCurrentWeapon() end)
+        return ok and weaponOf(item) or nil
+    end
+    return current
+end
+
+if Core.UsesOxInventory() then
+    AddEventHandler('ox_inventory:currentWeapon', weaponChanged)
+elseif fw == 'qb' or fw == 'qbox' then
+    RegisterNetEvent('weapons:client:SetCurrentWeapon', function(data, armed)
+        weaponChanged(armed and data or nil)
+    end)
+end
