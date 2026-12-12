@@ -115,7 +115,10 @@ function C.GetMoney(account)
         if account == 'cash' and Core.UsesOxInventory() then return exports.ox_inventory:GetItemCount(Config.MoneyItem) or 0 end
         return 0
     end
-    return data.money and data.money[account] or 0
+    local amount = data.money and data.money[account]
+    -- Dirty money isn't a QBCore / Qbox account: with ox_inventory it is an item.
+    if amount == nil and Core.UsesOxInventory() then amount = exports.ox_inventory:GetItemCount(account) end
+    return amount or 0
 end
 
 function C.GetItemCount(item, metadata)

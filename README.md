@@ -96,7 +96,7 @@ Core.Callback.Trigger('yecoyz_radar:getPlate', source, function(plate) end)
 | `GetJobs()` / `GetJobLabel(job, grade)` | All jobs / `jobLabel, gradeLabel` |
 | `GetPlayersByJob(job, onDutyOnly)` | Server ids |
 | `SetJob(source, job, grade)` / `SetDuty(source, onDuty)` | `true` on success |
-| `GetMoney(source, account)` | Accounts: `'cash'` (default), `'bank'`, or any framework account |
+| `GetMoney(source, account)` | Accounts: `'cash'` (default), `'bank'`, or any framework account. With ox_inventory, `'black_money'` is the ox item on every framework (unless a QBCore / Qbox server added its own `black_money` account) |
 | `AddMoney(source, amount, account, reason)` | `true` on success |
 | `RemoveMoney(source, amount, account, reason)` | `false` if the player doesn't have enough |
 | `GetItemCount(source, item, metadata)` | ox_inventory, otherwise the framework inventory |
