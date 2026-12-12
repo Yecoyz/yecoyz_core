@@ -101,6 +101,12 @@ Config = {
         Blip = { sprite = 161, colour = 1, scale = 1.0 },
     },
 
+    -- Phone calls from yecoyz resources (Core.SetCallChannel) go through this voice script: 'auto' (pma-voice when it
+    -- runs), 'pma-voice' or 'none'.
+    Voice = {
+        System = 'auto',
+    },
+
     -- Logs from every yecoyz resource (Core.Log). They go to Discord webhooks and/or the console, and always to the
     -- local event 'yecoyz_core:server:log' for other logging scripts. Keep webhooks out of shared files: the convars
     -- yecoyz_logs_webhook (everything) and yecoyz_logs_webhook_<resource> (one resource) win over Webhook / Webhooks.
