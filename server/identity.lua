@@ -417,6 +417,20 @@ function S.GetEmployment(identifier, jobName)
     }
 end
 
+--- The false identity a job is held under, or nil when the job is in the character's own name. Cheap, for staff lists.
+---@param identifier string
+---@param jobName string
+---@return { personnummer: string, firstname: string, lastname: string, name: string }?
+function S.GetFalseEmployment(identifier, jobName)
+    if type(identifier) ~= 'string' or type(jobName) ~= 'string' or not isReady() then return nil end
+    local identity = employmentOf(identifier, jobName)
+    if not identity or identity.kind ~= KIND.FALSE then return nil end
+    return {
+        personnummer = identity.personnummer, firstname = identity.firstname, lastname = identity.lastname,
+        name = fullName(identity.firstname, identity.lastname),
+    }
+end
+
 --- The name a player works under. Use this, not GetFullName, for everything a boss, a colleague or a log shows.
 ---@param source integer server id
 ---@param jobName string? their current job when left out

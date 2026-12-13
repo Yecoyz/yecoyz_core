@@ -199,6 +199,7 @@ Jobs. `GetJobEmployees` gives the names people work under, and their `personnumm
 | Function | Returns |
 |---|---|
 | `GetWorkName(source, job?)` | The name a player works under. Use it, not `GetFullName`, for what a boss, colleague or log shows |
+| `GetFalseEmployment(identifier, job)` | `{ personnummer, firstname, lastname, name }` when the job is held under a false identity, else `nil`. Cheap, for staff lists |
 | `GetEmployment(identifier, job)` | `{ personnummer, firstname, lastname, name, own, hiredAt }` |
 | `FindEmployee(job, personnummer)` | The character working there under that number |
 | `HireWithIdentity(identifier, job, grade, personnummer)` | Sets the job under the number on a card. `false` and `'unknown_number'` / `'not_theirs'` / `'failed'` / `'off'` |
