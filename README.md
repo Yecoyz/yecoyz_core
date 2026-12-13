@@ -187,10 +187,10 @@ checksum gives, so no number belongs to a living person. It is made the first ti
 | `GetIdentityOwner(personnummer)` | The character behind it and `'real'`, `'false'` or `'blank'` (a simple fake card). **Staff and fingerprint checks only** |
 | `SearchFalseIdentities(term, limit?)` | False identities in use by name, date of birth or number, like `GetIdentity` |
 | `ReservePersonnummer(identifier, { dob, sex })` | A number for a simple fake card. Every lookup says it doesn't exist |
-| `CreateFalseIdentity(identifier, { firstname, lastname, dob, sex }, days)` | The number, or `nil` and `'banned'` / `'invalid'` / `'failed'` / `'off'`. One at a time: the old one ends, with its jobs |
-| `GetFalseIdentity(identifier)` / `RenewIdentity(personnummer, days)` | The one in use; pay to keep it |
+| `CreateFalseIdentity(identifier, { firstname, lastname, dob, sex })` | The number, or `nil` and `'banned'` / `'invalid'` / `'failed'` / `'off'`. It lasts until it is exposed or ended. One at a time: the old one ends, with its jobs |
+| `GetFalseIdentity(identifier)` | The one in use |
 | `EndIdentity(personnummer, reason?)` | Ends it quietly, with its jobs |
-| `ExposeIdentity(personnummer, reason?, by?)` | A fingerprint led to the real person: its jobs are gone, and no new one for `ExposedDays` |
+| `ExposeIdentity(personnummer, reason?, by?)` | A fingerprint led to the real person and the card was destroyed: its jobs are gone, and no new one for `ExposedDays` |
 | `GetIdentityBan(identifier)` | When a new one may be ordered after an exposure, or `nil` |
 | `GetIdentityHistory(identifier)` | Every number and job of a character, for staff |
 

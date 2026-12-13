@@ -93,7 +93,6 @@ Config = {
     -- this resource. Off: no tables are made and nothing changes.
     Identity = {
         Enabled = false, -- true, or `set yecoyz_identity 1` in server.cfg
-        GraceDays = 3, -- days a false identity still works after it ran out, to pay for it in time. Then it ends.
         ExposedDays = 14, -- days without a new false identity after one was exposed
         -- Jobs that take a fingerprint when hiring: a false identity never gets in there.
         FingerprintJobs = { 'police', 'sheriff', 'bcso', 'sasp', 'ambulance', 'judge' },

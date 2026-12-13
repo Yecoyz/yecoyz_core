@@ -14,7 +14,7 @@
 --
 -- Local server events:
 --   yecoyz_core:server:identityCreated (identifier, personnummer)
---   yecoyz_core:server:identityEnded   (identifier, personnummer, reason)   'expired' | 'replaced' | 'admin' | ...
+--   yecoyz_core:server:identityEnded   (identifier, personnummer, reason)   'replaced' | 'staff' | ...
 --   yecoyz_core:server:identityExposed (identifier, personnummer, realPersonnummer, reason)
 local S = Core.Server
 
@@ -24,11 +24,10 @@ local enabled = cfg.Enabled == true or GetConvarInt('yecoyz_identity', 0) == 1
 local KIND = { REAL = 'real', FALSE = 'false', BLANK = 'blank' }
 local STATUS = { ACTIVE = 'active', EXPOSED = 'exposed', ENDED = 'ended' }
 local DAY = 86400
-local HOUR = 3600
 local DEFAULT_DOB = '1990-01-01' -- characters without a usable date of birth
 local MAX_TRIES = 200
 local MAX_NAME = 50
-local FIELDS = '`personnummer`, `identifier`, `kind`, `firstname`, `lastname`, `dob`, `sex`, `status`, `valid_until`, `created_at`, `ended_at`'
+local FIELDS = '`personnummer`, `identifier`, `kind`, `firstname`, `lastname`, `dob`, `sex`, `status`, `created_at`, `ended_at`'
 
 local identities = {} -- [personnummer] = identity
 local realOf = {}     -- [identifier] = personnummer
@@ -65,7 +64,7 @@ local function fromRow(row)
     return {
         personnummer = row.personnummer, identifier = row.identifier, kind = row.kind,
         firstname = row.firstname or '', lastname = row.lastname or '', dob = row.dob, sex = tonumber(row.sex) or 0,
-        status = row.status, validUntil = tonumber(row.valid_until), createdAt = tonumber(row.created_at) or 0, endedAt = tonumber(row.ended_at),
+        status = row.status, createdAt = tonumber(row.created_at) or 0, endedAt = tonumber(row.ended_at),
     }
 end
 
@@ -88,7 +87,6 @@ local function load()
         `dob` CHAR(10) NOT NULL,
         `sex` TINYINT NOT NULL DEFAULT 0,
         `status` VARCHAR(8) NOT NULL DEFAULT 'active',
-        `valid_until` INT UNSIGNED NULL,
         `created_at` INT UNSIGNED NOT NULL,
         `ended_at` INT UNSIGNED NULL,
         PRIMARY KEY (`personnummer`),
@@ -185,19 +183,19 @@ local function cleanName(name)
 end
 
 -- Stores a new identity under a free number.
-local function create(identifier, kind, person, validUntil)
+local function create(identifier, kind, person)
     local dob, sex = isoDate(person.dob) or DEFAULT_DOB, person.sex == 1 and 1 or 0
     local now = os.time()
     for _ = 1, MAX_TRIES do
         local number = randomNumber(dob, sex)
         local row = {
             personnummer = number, identifier = identifier, kind = kind, firstname = cleanName(person.firstname), lastname = cleanName(person.lastname),
-            dob = dob, sex = sex, status = STATUS.ACTIVE, valid_until = validUntil, created_at = now,
+            dob = dob, sex = sex, status = STATUS.ACTIVE, created_at = now,
         }
         local added = db('update', [[INSERT IGNORE INTO `yecoyz_core_identities`
-            (`personnummer`, `identifier`, `kind`, `firstname`, `lastname`, `dob`, `sex`, `status`, `created_at`, `valid_until`)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)]],
-            { number, identifier, kind, row.firstname, row.lastname, dob, sex, row.status, now, validUntil })
+            (`personnummer`, `identifier`, `kind`, `firstname`, `lastname`, `dob`, `sex`, `status`, `created_at`)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)]],
+            { number, identifier, kind, row.firstname, row.lastname, dob, sex, row.status, now })
         if tonumber(added) == 1 then return remember(row) end
     end
     print(('^1[yecoyz_core] no free personnummer for %s^7'):format(dob))
@@ -264,16 +262,7 @@ end
 ---------------------------------------------------------------------------------------------------------------------
 -- The register
 ---------------------------------------------------------------------------------------------------------------------
-local function graceEnd(identity)
-    return identity.validUntil and identity.validUntil + (tonumber(cfg.GraceDays) or 0) * DAY or nil
-end
-
--- In use: not exposed or ended, and not run out (the hourly check may not have seen it yet).
-local function isActive(identity)
-    if identity.status ~= STATUS.ACTIVE then return false end
-    local last = graceEnd(identity)
-    return not last or os.time() < last
-end
+local function isActive(identity) return identity.status == STATUS.ACTIVE end
 
 -- A character can change name; their own identity follows it. A false one keeps its own.
 local function nameOf(identity)
@@ -548,23 +537,22 @@ local function finish(identity, status)
     return takeJobs(identity)
 end
 
--- A false identity that was not exposed or ended, also in its last moments after it ran out.
+-- A false identity that was not exposed or ended.
 local function inUse(personnummer)
     local identity = find(personnummer)
-    if not identity or identity.kind ~= KIND.FALSE or identity.status ~= STATUS.ACTIVE then return nil end
+    if not identity or identity.kind ~= KIND.FALSE or not isActive(identity) then return nil end
     return identity
 end
 
---- The false identity a character has now: its number, name and when it runs out. Show it only to the character.
+--- The false identity a character has now: its number and name. Show it only to the character.
 ---@param identifier string
----@return { personnummer: string, firstname: string, lastname: string, dob: string, sex: integer, validUntil: integer?, graceUntil: integer? }?
+---@return { personnummer: string, firstname: string, lastname: string, dob: string, sex: integer }?
 function S.GetFalseIdentity(identifier)
     if type(identifier) ~= 'string' or not isReady() then return nil end
     local identity = identities[falseOf[identifier] or '']
     if not identity or not isActive(identity) then return nil end
     return {
         personnummer = identity.personnummer, firstname = identity.firstname, lastname = identity.lastname, dob = identity.dob, sex = identity.sex,
-        validUntil = identity.validUntil, graceUntil = graceEnd(identity),
     }
 end
 
@@ -578,38 +566,22 @@ function S.GetIdentityBan(identifier)
     return ends and ends > os.time() and ends or nil
 end
 
---- Makes a false identity. The one they had ends, with its jobs.
+--- Makes a false identity. It lasts until it is exposed or ended. The one they had ends, with its jobs.
 ---@param identifier string
 ---@param person { firstname: string, lastname: string, dob: string, sex: integer? }
----@param days number how long it lasts before it has to be renewed
 ---@return string? personnummer
 ---@return string? err 'off' | 'invalid' | 'banned' | 'failed'
-function S.CreateFalseIdentity(identifier, person, days)
+function S.CreateFalseIdentity(identifier, person)
     if not isReady() then return nil, 'off' end
-    days = tonumber(days)
-    if type(identifier) ~= 'string' or type(person) ~= 'table' or not isoDate(person.dob) or not days or days <= 0 then return nil, 'invalid' end
+    if type(identifier) ~= 'string' or type(person) ~= 'table' or not isoDate(person.dob) then return nil, 'invalid' end
     if S.GetIdentityBan(identifier) then return nil, 'banned' end
-    local identity = create(identifier, KIND.FALSE, person, os.time() + math.floor(days * DAY))
+    local identity = create(identifier, KIND.FALSE, person)
     if not identity then return nil, 'failed' end
     local old = falseOf[identifier]
     falseOf[identifier] = identity.personnummer
     if old then S.EndIdentity(old, 'replaced') end
     TriggerEvent('yecoyz_core:server:identityCreated', identifier, identity.personnummer)
     return identity.personnummer
-end
-
---- Keeps a false identity for more days, counted from the day it would have run out.
----@param personnummer string
----@param days number
----@return integer? validUntil nil when it isn't in use any more
-function S.RenewIdentity(personnummer, days)
-    days = tonumber(days)
-    if not days or days <= 0 or not isReady() then return nil end
-    local identity = inUse(personnummer)
-    if not identity or not isActive(identity) then return nil end
-    identity.validUntil = (identity.validUntil or os.time()) + math.floor(days * DAY)
-    db('update', 'UPDATE `yecoyz_core_identities` SET `valid_until` = ? WHERE `personnummer` = ?', { identity.validUntil, identity.personnummer })
-    return identity.validUntil
 end
 
 --- Ends a false identity without exposing it: nobody learns who was behind it, and a new one can be ordered at once.
@@ -625,8 +597,8 @@ function S.EndIdentity(personnummer, reason)
     return true
 end
 
---- Exposes a false identity (a fingerprint led to the real person). Its jobs are gone, and no new one can be ordered
---- for Config.Identity.ExposedDays. The only way an identity is exposed, whoever finds out.
+--- Exposes a false identity (a fingerprint led to the real person, and its card was destroyed). Its jobs are gone, and no
+--- new one can be ordered for Config.Identity.ExposedDays. The only way an identity is exposed, whoever finds out.
 ---@param personnummer string
 ---@param reason string? e.g. 'hiring', 'fingerprint'
 ---@param by integer? server id of who found out, for the log
@@ -704,7 +676,7 @@ function S.GetIdentityHistory(identifier)
         local identity = remember(row)
         out.identities[#out.identities + 1] = {
             personnummer = identity.personnummer, kind = identity.kind, name = fullName(nameOf(identity)), status = identity.status,
-            validUntil = identity.validUntil, createdAt = identity.createdAt, endedAt = identity.endedAt,
+            createdAt = identity.createdAt, endedAt = identity.endedAt,
         }
     end
     rows = db('query', 'SELECT `job`, `personnummer`, `hired_at`, `ended_at` FROM `yecoyz_core_employments` WHERE `identifier` = ? ORDER BY `id` DESC LIMIT 50', { identifier })
@@ -718,15 +690,6 @@ end
 -- Upkeep
 ---------------------------------------------------------------------------------------------------------------------
 if not enabled then return end
-
-local function endExpired()
-    local gone = {}
-    for _, number in pairs(falseOf) do
-        local identity = identities[number]
-        if identity and not isActive(identity) then gone[#gone + 1] = number end
-    end
-    for _, number in ipairs(gone) do S.EndIdentity(number, 'expired') end
-end
 
 AddEventHandler('yecoyz_core:server:playerLoaded', function(source)
     S.GetPersonnummer(source)
@@ -750,8 +713,4 @@ CreateThread(function()
         return
     end
     isReady()
-    while true do
-        endExpired()
-        Wait(HOUR * 1000)
-    end
 end)
