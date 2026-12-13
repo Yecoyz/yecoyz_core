@@ -169,6 +169,53 @@ end)
 `Config.Rep` sets the default limits and, per track, `Min`, `Max` and `Decay = { PerDay, AfterDays }`: points lost
 per day once `AfterDays` have passed without a gain (`PerDay = 0`, the default, turns it off).
 
+### Identities
+
+A personal number (personnummer) per character, false identities, and the name each job is held under. **Off by
+default**: `Config.Identity.Enabled = true` or `set yecoyz_identity 1` in server.cfg. Needs oxmysql, started before the
+core. Off, every function that returns a number returns `nil`, and `GetWorkName` is the character's name.
+
+A number looks like `19900101-1234`: the date of birth, then four digits. The last one is never what the real Swedish
+checksum gives, so no number belongs to a living person. It is made the first time it is needed and never changes.
+
+| Function | Returns |
+|---|---|
+| `IdentityEnabled()` | Whether identities are on |
+| `GetPersonnummer(source)` / `GetPersonnummerByIdentifier(identifier)` | The character's own number, online or offline |
+| `CleanPersonnummer(text)` | What a player typed, as it is stored, or `nil` when it can't be a number |
+| `GetIdentity(personnummer)` | What a register says: `{ personnummer, firstname, lastname, name, dob, sex, active }`, the same for real and false identities. `nil` when nobody has the number |
+| `GetIdentityOwner(personnummer)` | The character behind it and `'real'`, `'false'` or `'blank'` (a simple fake card). **Staff and fingerprint checks only** |
+| `SearchFalseIdentities(term, limit?)` | False identities in use by name, date of birth or number, like `GetIdentity` |
+| `ReservePersonnummer(identifier, { dob, sex })` | A number for a simple fake card. Every lookup says it doesn't exist |
+| `CreateFalseIdentity(identifier, { firstname, lastname, dob, sex }, days)` | The number, or `nil` and `'banned'` / `'invalid'` / `'failed'` / `'off'`. One at a time: the old one ends, with its jobs |
+| `GetFalseIdentity(identifier)` / `RenewIdentity(personnummer, days)` | The one in use; pay to keep it |
+| `EndIdentity(personnummer, reason?)` | Ends it quietly, with its jobs |
+| `ExposeIdentity(personnummer, reason?, by?)` | A fingerprint led to the real person: its jobs are gone, and no new one for `ExposedDays` |
+| `GetIdentityBan(identifier)` | When a new one may be ordered after an exposure, or `nil` |
+| `GetIdentityHistory(identifier)` | Every number and job of a character, for staff |
+
+Jobs. `GetJobEmployees` gives the names people work under, and their `personnummer`.
+
+| Function | Returns |
+|---|---|
+| `GetWorkName(source, job?)` | The name a player works under. Use it, not `GetFullName`, for what a boss, colleague or log shows |
+| `GetEmployment(identifier, job)` | `{ personnummer, firstname, lastname, name, own, hiredAt }` |
+| `FindEmployee(job, personnummer)` | The character working there under that number |
+| `HireWithIdentity(identifier, job, grade, personnummer)` | Sets the job under the number on a card. `false` and `'unknown_number'` / `'not_theirs'` / `'failed'` / `'off'` |
+| `JobNeedsFingerprint(job)` | Whether hiring takes a fingerprint (`Config.Identity.FingerprintJobs`) |
+
+Bank and invoices:
+
+| Function | Returns |
+|---|---|
+| `IdentityExists(personnummer)` | Whether somebody has this number now |
+| `GetAccountHolder(personnummer)` | `{ personnummer, identifier, name, isFalse, frozen, closed }`, also for exposed and ended numbers |
+| `IsIdentityFrozen(personnummer)` | The identity was exposed, so its account is frozen |
+| `GetWagePersonnummer(source, job?)` | The number the wages belong to |
+
+Server events: `yecoyz_core:server:identityCreated (identifier, personnummer)`, `:identityEnded (identifier,
+personnummer, reason)` and `:identityExposed (identifier, personnummer, realPersonnummer, reason)`.
+
 ## Client API
 
 | Function | Returns |
@@ -285,7 +332,7 @@ The server also has `yecoyz_core:server:repChanged` (see [Reputation](#reputatio
 ## Config
 
 `config.lua`: `Framework` and `Inventory` are `'auto'` by default and `Notify` is `'yecoyz'`. There's also the default
-notification title and duration, the `Interact` settings (key, distance, scan rate), `BossGrades` (ESX grade names that count as boss, since ESX jobs have no boss flag), `Society` (which banking script holds company accounts), `Rep` (reputation limits and decay), the cash item
+notification title and duration, the `Interact` settings (key, distance, scan rate), `BossGrades` (ESX grade names that count as boss, since ESX jobs have no boss flag), `Society` (which banking script holds company accounts), `Rep` (reputation limits and decay), `Identity` (personal numbers and false identities, off by default), the cash item
 used without a framework, `VersionCheck` and `Debug`.
 
 ## Update notices

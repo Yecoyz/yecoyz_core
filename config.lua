@@ -88,6 +88,17 @@ Config = {
         },
     },
 
+    -- Identities: a personal number (personnummer) for every character, false identities, and the name each job is held
+    -- under. The yecoyz ID card, boss menu and duty scripts use them when they are on. Needs oxmysql, started before
+    -- this resource. Off: no tables are made and nothing changes.
+    Identity = {
+        Enabled = false, -- true, or `set yecoyz_identity 1` in server.cfg
+        GraceDays = 3, -- days a false identity still works after it ran out, to pay for it in time. Then it ends.
+        ExposedDays = 14, -- days without a new false identity after one was exposed
+        -- Jobs that take a fingerprint when hiring: a false identity never gets in there.
+        FingerprintJobs = { 'police', 'sheriff', 'bcso', 'sasp', 'ambulance', 'judge' },
+    },
+
     -- Police alerts from every yecoyz resource (Core.Dispatch). 'auto' uses the first running of yecoyz_mdt,
     -- ps-dispatch, cd_dispatch, qs-dispatch, rcore_dispatch and lb-tablet; with none of them the core sends its own
     -- alert (a notification and a blip with the search area) to everyone with one of the Jobs. 'none' sends nothing
