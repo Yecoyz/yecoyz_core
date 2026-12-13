@@ -569,14 +569,14 @@ end
 --- Makes a false identity. It lasts until it is exposed or ended. The one they had ends, with its jobs.
 ---@param identifier string
 ---@param person { firstname: string, lastname: string, dob: string, sex: integer? }
----@return string? personnummer
+---@return string|false personnummer (false, not nil: an export loses what comes after a nil)
 ---@return string? err 'off' | 'invalid' | 'banned' | 'failed'
 function S.CreateFalseIdentity(identifier, person)
-    if not isReady() then return nil, 'off' end
-    if type(identifier) ~= 'string' or type(person) ~= 'table' or not isoDate(person.dob) then return nil, 'invalid' end
-    if S.GetIdentityBan(identifier) then return nil, 'banned' end
+    if not isReady() then return false, 'off' end
+    if type(identifier) ~= 'string' or type(person) ~= 'table' or not isoDate(person.dob) then return false, 'invalid' end
+    if S.GetIdentityBan(identifier) then return false, 'banned' end
     local identity = create(identifier, KIND.FALSE, person)
-    if not identity then return nil, 'failed' end
+    if not identity then return false, 'failed' end
     local old = falseOf[identifier]
     falseOf[identifier] = identity.personnummer
     if old then S.EndIdentity(old, 'replaced') end
