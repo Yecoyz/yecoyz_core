@@ -24,6 +24,7 @@ Config = {
         KeyLabel = 'E', -- shown when the game can't tell which key the control is bound to
         Distance = 2.0, -- default distance in metres
         ScanInterval = 200, -- ms between looking for something in range
+        LineOfSight = true, -- spots behind a wall or a closed door are hidden (throughWalls = true on an interaction skips it)
         HideInVehicle = true, -- nothing shows in a vehicle, except options with inVehicle = true
         ScrollLabel = 'Scroll', -- text next to the 1 / 3 counter
     },

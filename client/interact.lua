@@ -10,6 +10,7 @@
 --       distance = 2.0,                    -- how close the player has to be to the spot (default Config.Interact.Distance)
 --       bone = 'door_dside_f',             -- entities: pin the menu to a bone (a list picks the closest one)
 --       offset = vec3(0.0, 0.0, 1.0),      -- entities: or to an offset from the entity
+--       throughWalls = true,               -- also show it when a wall or a closed door is in the way
 --       options = {
 --           { name = 'open', label = 'Open door', icon = 'door-open',
 --             onSelect = function(data) end,          -- data: { entity, netId, coords, distance, name, id }
@@ -99,6 +100,7 @@ function C.AddInteraction(data)
         distance = tonumber(data.distance) or cfg.Distance or 2.0,
         options = normalizeOptions(data.options),
         offset = data.offset,
+        throughWalls = data.throughWalls == true,
     }
     assert(#reg.options > 0, 'AddInteraction: options needs at least one entry with a label')
 
@@ -187,6 +189,46 @@ local function entityAnchor(reg, entity, from)
     return GetEntityCoords(entity)
 end
 
+-- Line of sight. Only the map and objects can block it (1 + 16), glass and see-through materials (7) do not.
+local SIGHT_FLAGS, SIGHT_IGNORE = 17, 7
+local SIGHT_SLACK = 0.2 -- a spot this close to the surface that was hit lies on it: a button on a wall, a door handle
+
+-- Does this object hide `pos`? Only door-sized ones do: a chair or a box on the way does not count, and neither does
+-- an object the spot is in or on (a locker, the door it belongs to).
+local function objectHides(object, pos)
+    local low, high = GetModelDimensions(GetEntityModel(object))
+    local size = high - low
+    if size.z < 1.6 or math.max(size.x, size.y) < 0.7 then return false end
+    local at = GetOffsetFromEntityGivenWorldCoords(object, pos.x, pos.y, pos.z)
+    local slack = 0.15
+    return at.x < low.x - slack or at.x > high.x + slack
+        or at.y < low.y - slack or at.y > high.y + slack
+        or at.z < low.z - slack or at.z > high.z + slack
+end
+
+local function canSee(eye, pos, entity)
+    local from, ignore = eye, 0
+    for _ = 1, 4 do -- passes a few small objects, then gives up and counts the spot as visible
+        if #(pos - from) <= SIGHT_SLACK then return true end
+        local ray = StartExpensiveSynchronousShapeTestLosProbe(from.x, from.y, from.z, pos.x, pos.y, pos.z, SIGHT_FLAGS, ignore, SIGHT_IGNORE)
+        local _, hit, at, _, object = GetShapeTestResult(ray)
+        if not hit or hit == 0 or #(pos - at) <= SIGHT_SLACK then return true end
+        local isObject = object and object ~= 0 and GetEntityType(object) == 3
+        if not isObject then return false end
+        if object == entity then return true end
+        if objectHides(object, pos) then return false end
+        from, ignore = at, object
+    end
+    return true
+end
+
+-- Aiming is done with the camera, so it has to see the spot. Without aiming the player's head does, whichever way the
+-- camera points. A spot at floor level or sunk into a counter is also tried a little higher up.
+local function spotVisible(spot, ped)
+    local eye = aimMode() and GetFinalRenderedCamCoord() or GetPedBoneCoords(ped, 31086, 0.0, 0.0, 0.0)
+    return canSee(eye, spot.pos, spot.entity) or canSee(eye, spot.pos + vec3(0.0, 0.0, 0.4), spot.entity)
+end
+
 local function optionAvailable(opt, entity, dist, coords, inVehicle)
     if inVehicle and cfg.HideInVehicle ~= false and not opt.inVehicle then return false end
     if opt.jobs and not C.HasJob(opt.jobs) then return false end
@@ -231,6 +273,7 @@ local function scan(ped)
                     spot = { key = key, entity = entity, bone = bone, offset = reg.offset, pos = pos, dist = dist, options = {} }
                     spots[key] = spot
                 end
+                spot.throughWalls = spot.throughWalls or reg.throughWalls
                 if dist <= reach then spot.options[#spot.options + 1] = { opt = opt, reg = reg } end
             end
         end
@@ -282,6 +325,12 @@ local function scan(ped)
                     end
                 end
             end
+        end
+    end
+
+    if cfg.LineOfSight ~= false then
+        for key, spot in pairs(spots) do
+            if not spot.throughWalls and not spotVisible(spot, ped) then spots[key] = nil end
         end
     end
 

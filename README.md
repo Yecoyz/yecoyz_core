@@ -293,7 +293,8 @@ Per option:
 The options of one spot are shown together. Registrations are removed when the resource that added them stops. The
 key, distance and scan rate are in `Config.Interact`, as are the aiming settings: `HintDistance` (how many metres
 further out than the reach the dots show) and `AimRadius` (how close the crosshair must be to a dot, as a share of the
-screen height). `Mode = 'nearest'` turns the dots and crosshair off: the menu of the closest spot in reach then opens by
+screen height). Spots behind a wall or a closed door are hidden; set `throughWalls = true` on an interaction to show it
+anyway, or `LineOfSight = false` to turn the check off for all of them. `Mode = 'nearest'` turns the dots and crosshair off: the menu of the closest spot in reach then opens by
 itself.
 
 `Config.Interact.UI = 'ox_lib'` shows the selected option as ox_lib's text UI (`[E] Lock door`, with `Scroll 2 / 3`
