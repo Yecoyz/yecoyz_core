@@ -240,8 +240,28 @@ local function optionAvailable(opt, entity, dist, coords, inVehicle)
     return true
 end
 
+-- Finding the closest object of a model searches every object around, and many registrations name several models. So
+-- each answer is kept until the player has moved a step or a second has passed.
+local FOUND_KEPT_MS, FOUND_KEPT_DISTANCE = 1000, 1.0
+
+local function closestObject(reg, hash, from, now)
+    reg.found = reg.found or {}
+    local found = reg.found[hash]
+    if not found then
+        found = {}
+        reg.found[hash] = found
+    elseif now - found.at < FOUND_KEPT_MS and #(from - found.from) < FOUND_KEPT_DISTANCE
+        and (found.entity == 0 or DoesEntityExist(found.entity)) then
+        return found.entity
+    end
+    found.entity = GetClosestObjectOfType(from.x, from.y, from.z, reg.distance + 4.0, hash, false, false, false)
+    found.at, found.from = now, from
+    return found.entity
+end
+
 local function scan(ped)
     local from = GetEntityCoords(ped)
+    local now = GetGameTimer()
     local inVehicle = IsPedInAnyVehicle(ped, false)
     local hint = aimMode() and (cfg.HintDistance or 3.0) or 0.0 -- dots show this much further out than the reach
     local spots = {}
@@ -268,7 +288,9 @@ local function scan(ped)
         local spot = spots[key]
         for _, opt in ipairs(reg.options) do
             local reach = math.min(opt.distance or reg.distance, reg.distance)
-            if dist <= reach + hint and optionAvailable(opt, entity, dist, pos, inVehicle) then
+            -- Out of reach only the dot shows, so once one option has made it appear the others are not asked.
+            local needed = dist <= reach or not spot or (reg.throughWalls and not spot.throughWalls)
+            if needed and dist <= reach + hint and optionAvailable(opt, entity, dist, pos, inVehicle) then
                 if not spot then
                     spot = { key = key, entity = entity, bone = bone, offset = reg.offset, pos = pos, dist = dist, options = {} }
                     spots[key] = spot
@@ -297,9 +319,7 @@ local function scan(ped)
         else
             for hash, kind in pairs(reg.models) do
                 if kind == 'object' then
-                    -- Cheap: the game finds the closest object of the model itself.
-                    local entity = GetClosestObjectOfType(from.x, from.y, from.z, reg.distance + 4.0, hash, false, false, false)
-                    offerEntity(reg, entity)
+                    offerEntity(reg, closestObject(reg, hash, from, now))
                 else
                     pool(kind, reg)
                 end
