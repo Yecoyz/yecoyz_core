@@ -178,16 +178,22 @@ local function playerState()
     return ped
 end
 
+-- A bone by name; a list of names gives the first one the entity has. -1: none.
+local function boneOf(entity, name)
+    if type(name) ~= 'table' then return GetEntityBoneIndexByName(entity, name) end
+    for _, one in ipairs(name) do
+        local bone = GetEntityBoneIndexByName(entity, one)
+        if bone ~= -1 then return bone end
+    end
+    return -1
+end
+
 -- The position of the menu on an entity, and the bone it is pinned to. nil: the entity has none of the wanted bones.
 local function entityAnchor(reg, entity, from)
     if reg.bones then
         local best, bestBone, bestDist
         for _, name in ipairs(reg.bones) do
-            local bone = -1
-            for _, one in ipairs(type(name) == 'table' and name or { name }) do
-                bone = GetEntityBoneIndexByName(entity, one)
-                if bone ~= -1 then break end
-            end
+            local bone = boneOf(entity, name)
             if bone ~= -1 then
                 local pos = GetWorldPositionOfEntityBone(entity, bone)
                 local dist = #(pos - from)
@@ -319,6 +325,29 @@ local function optionLabel(opt, entity)
     return ok and tostring(label) or opt.name
 end
 
+-- Look mode: every object around by model, so two of the same next to each other both count and the crosshair picks.
+-- One list for all registrations, kept until the player has moved two metres or a second has passed.
+local AROUND = 12.0
+local around = { at = -FOUND_KEPT_MS, byModel = {} }
+
+local function objectsAround(hash, from, now)
+    if now - around.at >= FOUND_KEPT_MS or #(from - around.from) > 2.0 then
+        around.at, around.from, around.byModel = now, from, {}
+        for _, object in ipairs(GetGamePool('CObject')) do
+            if #(GetEntityCoords(object) - from) <= AROUND then
+                local model = GetEntityModel(object)
+                local list = around.byModel[model]
+                if not list then
+                    list = {}
+                    around.byModel[model] = list
+                end
+                list[#list + 1] = object
+            end
+        end
+    end
+    return around.byModel[hash]
+end
+
 local function scan(ped)
     local from = GetEntityCoords(ped)
     local now = GetGameTimer()
@@ -375,6 +404,13 @@ local function scan(ped)
 
     local function offerEntity(reg, entity)
         if not entity or entity == 0 or not DoesEntityExist(entity) then return end
+        if lookMode() and reg.bones and #reg.bones > 1 then -- all of them: the crosshair picks, not the player's position
+            for _, name in ipairs(reg.bones) do
+                local bone = boneOf(entity, name)
+                if bone ~= -1 then offer(reg, entity, GetWorldPositionOfEntityBone(entity, bone), bone) end
+            end
+            return
+        end
         local pos, bone = entityAnchor(reg, entity, from)
         if pos then offer(reg, entity, pos, bone) end
     end
@@ -391,11 +427,10 @@ local function scan(ped)
         else
             for hash, kind in pairs(reg.models) do
                 if kind == 'object' then
-                    local closest = closestObject(reg, hash, from, now)
-                    offerEntity(reg, closest)
-                    -- Two of the same next to each other: the one looked at, also when it isn't the closest.
-                    if look.entity and look.entity ~= closest and GetEntityModel(look.entity) == hash then
-                        offerEntity(reg, look.entity)
+                    if lookMode() then
+                        for _, object in ipairs(objectsAround(hash, from, now) or {}) do offerEntity(reg, object) end
+                    else
+                        offerEntity(reg, closestObject(reg, hash, from, now))
                     end
                 else
                     pool(kind, reg)
@@ -636,7 +671,7 @@ local function drawDot(x, y, size, alpha, aspect)
     DrawSprite(DOT_TXD, DOT, x, y, h / aspect, h, 0.0, 232, 217, 176, alpha) -- the theme's sand
 end
 
--- 'look': a part of the thing looked at wins, then a spot right under the crosshair, then the thing itself.
+-- 'look': the part or spot closest to the crosshair wins, and the thing itself when no part of it is.
 local PART_RADIUS, ON_SPOT, LOOSE_RADIUS = 0.6, 0.35, 1.5
 
 local function spotArea(spot, pos)
@@ -683,8 +718,16 @@ local function lookFrame()
     local aspect = GetAspectRatio(false)
     local eye = GetFinalRenderedCamCoord()
     local solid = look.entity and GetEntityType(look.entity) ~= 3 -- a car or a person hides what is behind it
-    local part, partAt, aimed, aimedAt, body, loose, looseAt
+    local best, bestAt, body, loose, looseAt
     local inReach = false
+
+    -- How far from the crosshair a point in the world is, as a share of the screen height.
+    local function fromCrosshair(at)
+        local onScreen, x, y = GetScreenCoordFromWorldCoord(at.x, at.y, at.z)
+        if not onScreen then return nil end
+        local dx, dy = (x - 0.5) * aspect, y - 0.5
+        return math.sqrt(dx * dx + dy * dy), x, y
+    end
 
     for key, spot in pairs(spots) do
         spot.visible = false
@@ -693,33 +736,37 @@ local function lookFrame()
         if pos and spot.body and looked then
             if #spot.options > 0 then body, inReach = spot, true end
         elseif pos and onNearSide(spot, pos) then
-            local onScreen, x, y = GetScreenCoordFromWorldCoord(pos.x, pos.y, pos.z)
+            local distance, x, y = fromCrosshair(pos)
             local hidden = solid and not looked and #(pos - eye) > #(look.coords - eye) + 0.5
-            if onScreen and not hidden then
+            if distance and not hidden then
                 spot.visible, spot.x, spot.y = true, x, y
-                if #spot.options > 0 then
-                    inReach = true
-                    local hold = current and current.key == key and 1.15 or 1.0 -- the open one lets go a little later
-                    if look.coords and (looked or not spot.entity) then
-                        local distance = #(look.coords - spotArea(spot, pos))
-                        local limit = (spot.radius or (looked and PART_RADIUS or ON_SPOT)) * hold
-                        if distance <= limit and (not partAt or distance / hold < partAt) then
-                            part, partAt = spot, distance / hold
-                        elseif looked and not solid and distance <= LOOSE_RADIUS and (not looseAt or distance < looseAt) then
-                            loose, looseAt = spot, distance
-                        end
-                    end
-                    local dx, dy = (x - 0.5) * aspect, y - 0.5
-                    local distance = math.sqrt(dx * dx + dy * dy)
-                    if distance <= (cfg.AimRadius or 0.035) * (hold > 1.0 and 1.5 or 1.0) and (not aimedAt or distance < aimedAt) then
-                        aimed, aimedAt = spot, distance
+                local usable = #spot.options > 0
+                inReach = inReach or usable
+                local hold = current and current.key == key and 1.15 or 1.0 -- the open one lets go a little later
+                -- Picked when its dot is by the crosshair, or when you look at the part of the thing it belongs to.
+                local picked = distance <= (cfg.AimRadius or 0.035) * (hold > 1.0 and 1.5 or 1.0)
+                if usable and look.coords and (looked or not spot.entity) then
+                    local area = spotArea(spot, pos)
+                    local off = math.min(#(look.coords - area), #(look.coords - pos))
+                    if off <= (spot.radius or (looked and PART_RADIUS or ON_SPOT)) * hold then
+                        picked = true
+                        distance = math.min(distance, fromCrosshair(area) or distance)
+                    elseif looked and not solid and off <= LOOSE_RADIUS and (not looseAt or distance < looseAt) then
+                        loose, looseAt = spot, distance
                     end
                 end
+                -- The one closest to the crosshair wins, wherever the player stands. That can be one out of reach: then
+                -- nothing opens, instead of another one that happens to be closer to the player.
+                if picked and (not bestAt or distance / hold < bestAt) then best, bestAt = spot, distance / hold end
             end
         end
     end
 
-    local best = part or aimed or body or loose
+    if best then
+        if #best.options == 0 then best = body end
+    else
+        best = body or loose
+    end
     setCurrent(best)
 
     loadDot()
