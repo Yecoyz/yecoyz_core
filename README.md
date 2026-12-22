@@ -233,6 +233,7 @@ personnummer, reason)` and `:identityExposed (identifier, personnummer, realPers
 | `AddInteraction(data)` / `RemoveInteraction(id)` | See [Interactions](#interactions) |
 | `GetActiveInteraction()` | The menu on screen: `{ index, options = { { name, label } } }`, or nil |
 | `SetInteractionsDisabled(state)` | Hide and pause every interaction, e.g. during a minigame |
+| `IsBootOpen(vehicle, door)`, `IsVehicleOpened(vehicle)` | The boot (`door` 4 when it is in the front), or anything at all, is open or has come off. `true` when there is nothing to open |
 | `IsUIReady()` | The NUI page has loaded (messages sent before that are queued) |
 | `ShowControls(rows, title, id)` / `HideControls(id)` | See [Controls card](#controls-card) |
 | `DisableSpawnManager()` | Turns off spawnmanager's auto spawn |
@@ -300,7 +301,8 @@ itself. `ShowKey = true` shows the key on the selected option.
 
 `Config.VehicleDoors.Enabled = true` adds the car doors: look at a door to get in on that side or to open and close it,
 and at the front or rear end for the bonnet and the boot. It needs `Mode = 'look'`; turn off the doors of your target
-script if you use it.
+script if you use it. `Config.VehicleDoors.OpenLid` is a list of option names: looking into an open boot or bonnet then
+shows only those, in that order (`'gear_*'` matches a start, `'trunk'` and `'bonnet'` open and close the lid).
 
 `Config.Interact.UI = 'ox_lib'` shows the selected option as ox_lib's text UI (`[E] Lock door`, with `Scroll 2 / 3`
 below when there are several) instead of the menu on the spot, since ox_lib has nothing to pin to the world. Scrolling,

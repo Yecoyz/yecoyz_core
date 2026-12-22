@@ -1,7 +1,7 @@
 -- Car doors as interactions (Config.VehicleDoors): look at a door to get in on that side or to open and close it. The
 -- bonnet and the boot sit in the car's own menu while you look at that end of it.
+local C = Core.Client
 local cfg = Config.VehicleDoors or {}
-if not cfg.Enabled then return end
 
 local labels = cfg.Labels or {}
 local DOORS = { [0] = 'dside_f', [1] = 'pside_f', [2] = 'dside_r', [3] = 'pside_r' }
@@ -9,6 +9,85 @@ local BONNET, TRUNK = 4, 5
 local END_DEPTH = { [BONNET] = 1.3, [TRUNK] = 0.9 } -- how much of the car's length counts as that end
 
 local function isOpen(vehicle, door) return GetVehicleDoorAngleRatio(vehicle, door) > 0.05 end
+local function isOff(vehicle, door) return GetIsDoorValid(vehicle, door) and IsVehicleDoorDamaged(vehicle, door) end
+
+-- Is `coords` at the end of the car where this lid is? A car with its engine in the back has them the other way round.
+-- An open lid leaves a hole, so everything up to its hinge belongs to that end then.
+local function atEnd(vehicle, door, coords)
+    local bone = GetEntityBoneIndexByName(vehicle, door == BONNET and 'bonnet' or 'boot')
+    if bone == -1 then return false end
+    local lid = GetWorldPositionOfEntityBone(vehicle, bone)
+    local low, high = GetModelDimensions(GetEntityModel(vehicle))
+    local y = GetOffsetFromEntityGivenWorldCoords(vehicle, coords.x, coords.y, coords.z).y
+    local hinge = GetOffsetFromEntityGivenWorldCoords(vehicle, lid.x, lid.y, lid.z).y
+    local open = isOpen(vehicle, door)
+    if hinge > 0.0 then return y > (open and math.min(high.y - END_DEPTH[door], hinge - 0.2) or high.y - END_DEPTH[door]) end
+    return y < (open and math.max(low.y + END_DEPTH[door], hinge + 0.2) or low.y + END_DEPTH[door])
+end
+
+-- A van: no boot lid, but its back doors sit at the very end. Returns how far forward that end goes, else nil.
+local function backDoors(vehicle)
+    if GetIsDoorValid(vehicle, TRUNK) or not GetIsDoorValid(vehicle, 2) then return nil end
+    local bone = GetEntityBoneIndexByName(vehicle, 'door_dside_r')
+    if bone == -1 then return nil end
+    local at = GetWorldPositionOfEntityBone(vehicle, bone)
+    local low = GetModelDimensions(GetEntityModel(vehicle))
+    local y = GetOffsetFromEntityGivenWorldCoords(vehicle, at.x, at.y, at.z).y
+    return y < low.y + 1.0 and low.y + END_DEPTH[TRUNK] or nil
+end
+
+--- Whether a vehicle's boot can be reached into: the lid (or a van's back doors) is open or has come off, or it has none.
+---@param vehicle number
+---@param door? number 4 for a car with its boot in the front, else 5
+---@return boolean
+function C.IsBootOpen(vehicle, door)
+    door = door == BONNET and BONNET or TRUNK
+    if GetIsDoorValid(vehicle, door) then return isOpen(vehicle, door) or isOff(vehicle, door) end
+    if door == TRUNK and backDoors(vehicle) then
+        return isOpen(vehicle, 2) or isOpen(vehicle, 3) or isOff(vehicle, 2) or isOff(vehicle, 3)
+    end
+    return true
+end
+
+--- Whether the inside of a vehicle can be reached: any door, the boot or the bonnet is open or off, or it has no doors.
+---@param vehicle number
+---@return boolean
+function C.IsVehicleOpened(vehicle)
+    local doors = false
+    for door = 0, 5 do
+        if GetIsDoorValid(vehicle, door) then
+            doors = true
+            if isOpen(vehicle, door) or isOff(vehicle, door) then return true end
+        end
+    end
+    return not doors
+end
+
+-- Looking into an open boot or bonnet: only what has to do with it is in the menu (Config.VehicleDoors.OpenLid), in that
+-- order. client/interact.lua asks. nil: the car's whole menu.
+local rank = {} -- [option name] = its place in the list, false when it isn't in it
+local function rankOf(name)
+    if rank[name] == nil then
+        rank[name] = false
+        for i, allowed in ipairs(cfg.OpenLid) do
+            local start = allowed:match('^(.*)%*$')
+            if name == allowed or (start and name:sub(1, #start) == start) then rank[name] = i break end
+        end
+    end
+    return rank[name]
+end
+
+function Core.OpenLidRank(vehicle, coords)
+    if not cfg.Enabled or not cfg.OpenLid or not coords then return nil end
+    for door = BONNET, TRUNK do
+        if isOpen(vehicle, door) and atEnd(vehicle, door, coords) then return rankOf end
+    end
+    local depth = backDoors(vehicle)
+    if depth and C.IsBootOpen(vehicle) and GetOffsetFromEntityGivenWorldCoords(vehicle, coords.x, coords.y, coords.z).y < depth then return rankOf end
+    return nil
+end
+
+if not cfg.Enabled then return end
 
 local function canUse(vehicle, door)
     return GetIsDoorValid(vehicle, door) and not IsVehicleDoorDamaged(vehicle, door) and GetVehicleDoorLockStatus(vehicle) <= 1
@@ -74,18 +153,6 @@ for door, side in pairs(DOORS) do
               onSelect = function(data) toggle(data.entity, door) end },
         },
     })
-end
-
--- Is `coords` at the end of the car where this lid is? A car with its engine in the back has them the other way round.
-local function atEnd(vehicle, door, coords)
-    local bone = GetEntityBoneIndexByName(vehicle, door == BONNET and 'bonnet' or 'boot')
-    if bone == -1 then return false end
-    local lid = GetWorldPositionOfEntityBone(vehicle, bone)
-    local low, high = GetModelDimensions(GetEntityModel(vehicle))
-    local y = GetOffsetFromEntityGivenWorldCoords(vehicle, coords.x, coords.y, coords.z).y
-    local front = GetOffsetFromEntityGivenWorldCoords(vehicle, lid.x, lid.y, lid.z).y > 0.0
-    if front then return y > high.y - END_DEPTH[door] end
-    return y < low.y + END_DEPTH[door]
 end
 
 local function lid(door, name, open, close)

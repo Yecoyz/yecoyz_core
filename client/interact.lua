@@ -460,6 +460,25 @@ local function scan(ped)
         end
     end
 
+    -- At an open boot or bonnet only what belongs there stays in the car's menu, in its own order (client/doors.lua).
+    local ranks = {}
+    for _, spot in pairs(spots) do
+        if spot.body and isLookedAt(spot.entity) and GetEntityType(spot.entity) == 2 then
+            local rankOf = Core.OpenLidRank(spot.entity, look.coords)
+            if rankOf then
+                local kept = {}
+                for _, entry in ipairs(spot.options) do
+                    local rank = rankOf(entry.opt.name)
+                    if rank then
+                        ranks[entry] = rank
+                        kept[#kept + 1] = entry
+                    end
+                end
+                spot.options, spot.lid = kept, true
+            end
+        end
+    end
+
     if cfg.LineOfSight ~= false then
         for key, spot in pairs(spots) do
             if not spot.throughWalls and not isLookedAt(spot.entity) and not spotVisible(spot, ped) then spots[key] = nil end
@@ -470,7 +489,11 @@ local function scan(ped)
     -- about the same distance do not flicker.
     local best
     for _, spot in pairs(spots) do
-        table.sort(spot.options, function(a, b) return a.opt.uid < b.opt.uid end)
+        table.sort(spot.options, function(a, b)
+            local first, second = ranks[a] or 0, ranks[b] or 0
+            if first ~= second then return first < second end
+            return a.opt.uid < b.opt.uid
+        end)
         if #spot.options > 0 and (not best or spot.dist < best.dist) then best = spot end
     end
     local shownSpot = current and spots[current.key]
@@ -645,8 +668,8 @@ end
 
 local function setCurrent(spot)
     if spot ~= current then
-        -- Same spot as before: take the new data but keep the selection.
-        if not (current and spot and spot.key == current.key) then selectedUid = nil end
+        -- Same spot as before: take the new data but keep the selection. A lid that opened or shut makes it a new menu.
+        if not (current and spot and spot.key == current.key and spot.lid == current.lid) then selectedUid = nil end
         if not spot then hide() end
     end
     current = spot
