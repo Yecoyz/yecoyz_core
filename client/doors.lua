@@ -87,6 +87,72 @@ function Core.OpenLidRank(vehicle, coords)
     return nil
 end
 
+-- An open door is thin and leaves a hole, so the crosshair often goes past it or lands on a seat or the ground behind.
+-- These flat areas stand in for it: the door itself, the doorway, and the opening of the boot.
+local BELOW, ABOVE = 0.7, 0.55 -- metres of door under and over its handle
+
+-- Calls `area(ax, ay, bx, by, low, high, doorBone)` for each, in the vehicle's own space.
+local function openAreas(vehicle, area)
+    local low, high = GetModelDimensions(GetEntityModel(vehicle))
+    local function boneAt(name)
+        local bone = GetEntityBoneIndexByName(vehicle, name)
+        if bone == -1 then return nil end
+        local at = GetWorldPositionOfEntityBone(vehicle, bone)
+        return GetOffsetFromEntityGivenWorldCoords(vehicle, at.x, at.y, at.z)
+    end
+    for door, side in pairs(DOORS) do
+        local name = 'door_' .. side
+        local hinge = GetIsDoorValid(vehicle, door) and isOpen(vehicle, door) and boneAt(name)
+        if hinge and hinge.y > low.y + 1.0 then -- not the back doors of a van
+            local handle = boneAt('handle_' .. side)
+            local x, y = handle and handle.x - hinge.x or 0.0, handle and handle.y - hinge.y or 0.0
+            local length = math.sqrt(x * x + y * y)
+            if length < 0.4 then -- no handle to go by: from how far it is open
+                local angle = math.rad(70.0 * GetVehicleDoorAngleRatio(vehicle, door))
+                length = 0.9
+                x, y = (hinge.x < 0.0 and -1.0 or 1.0) * math.sin(angle) * length, -math.cos(angle) * length
+            end
+            local z = handle and handle.z or hinge.z + 0.2
+            area(hinge.x, hinge.y, hinge.x + x * 1.2, hinge.y + y * 1.2, z - BELOW, z + ABOVE, name)
+            area(hinge.x, hinge.y, hinge.x, hinge.y - length * 1.2, z - BELOW, z + ABOVE, name)
+        end
+    end
+    local boot = GetIsDoorValid(vehicle, TRUNK) and isOpen(vehicle, TRUNK) and boneAt('boot')
+    if boot and boot.y < 0.0 then
+        area(low.x + 0.15, low.y + 0.1, high.x - 0.15, low.y + 0.1, low.z + 0.3, boot.z + 0.3, nil)
+    end
+end
+
+--- The open door or boot of a vehicle nearby that the view goes through, closer than what it hits.
+---@param reach number metres from the camera
+---@param hit? number the vehicle that was hit at `reach`: its own surface may be a little closer than the area
+---@return number|nil vehicle, vector3|nil point, string|nil doorBone
+function Core.OpenDoorAt(vehicles, eye, forward, reach, hit)
+    if not cfg.Enabled then return nil end
+    local found, foundDoor, foundAt
+    local to = eye + forward
+    for _, vehicle in ipairs(vehicles) do
+        if DoesEntityExist(vehicle) then
+            local from, ahead
+            openAreas(vehicle, function(ax, ay, bx, by, low, high, door)
+                if not from then
+                    from = GetOffsetFromEntityGivenWorldCoords(vehicle, eye.x, eye.y, eye.z)
+                    ahead = GetOffsetFromEntityGivenWorldCoords(vehicle, to.x, to.y, to.z) - from
+                end
+                local wx, wy = bx - ax, by - ay
+                local cross = ahead.x * wy - ahead.y * wx
+                if math.abs(cross) < 0.0001 then return end
+                local t = ((ax - from.x) * wy - (ay - from.y) * wx) / cross
+                local s = ((ax - from.x) * ahead.y - (ay - from.y) * ahead.x) / cross
+                local z = from.z + ahead.z * t
+                if t <= 0.0 or s < 0.0 or s > 1.0 or z < low or z > high then return end
+                if t < (foundAt or reach + (vehicle == hit and 0.35 or 0.0)) then found, foundDoor, foundAt = vehicle, door, t end
+            end)
+        end
+    end
+    if found then return found, eye + forward * foundAt, foundDoor end
+end
+
 if not cfg.Enabled then return end
 
 local function canUse(vehicle, door)

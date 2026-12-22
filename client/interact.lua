@@ -284,6 +284,26 @@ local function lookAt(ped)
     return nil, nil
 end
 
+-- The same, but an open door counts even where the view goes past or through it (client/doors.lua). Also returns the bone
+-- of the door that is looked at then.
+local nearVehicles, nearVehiclesAt = {}, -1000
+
+local function lookAtDoors(ped)
+    local entity, at = lookAt(ped)
+    local eye, from, now = GetFinalRenderedCamCoord(), GetEntityCoords(ped), GetGameTimer()
+    if now - nearVehiclesAt > 500 then
+        nearVehicles, nearVehiclesAt = {}, now
+        for _, vehicle in ipairs(GetGamePool('CVehicle')) do
+            if #(GetEntityCoords(vehicle) - from) <= 7.0 then nearVehicles[#nearVehicles + 1] = vehicle end
+        end
+    end
+    if #nearVehicles == 0 or IsPedInAnyVehicle(ped, false) then return entity, at end
+    local reach = at and #(at - eye) or #(eye - from) + LOOK_REACH
+    local vehicle, point, door = Core.OpenDoorAt(nearVehicles, eye, cameraForward(), reach, entity)
+    if vehicle then return vehicle, point, door end
+    return entity, at
+end
+
 local function isLookedAt(entity)
     return entity ~= nil and look.entity == entity and look.coords ~= nil
 end
@@ -375,6 +395,10 @@ local function scan(ped)
                 if body then
                     pos = look.coords
                     dist = math.min(dist, #(pos - from))
+                elseif reg.areaBone then -- a door is as close as its nearest part, not its handle: that swings away
+                    local area = GetEntityBoneIndexByName(entity, reg.areaBone)
+                    if area ~= -1 then dist = math.min(dist, #(GetWorldPositionOfEntityBone(entity, area) - from)) end
+                    if look.door == reg.areaBone then dist = math.min(dist, #(look.coords - from)) end
                 end
             elseif reg.global then
                 return -- every car and person would show dots; theirs come when you look at them
@@ -603,7 +627,10 @@ local function frame()
     if not ox then
         local onScreen
         onScreen, x, y = GetScreenCoordFromWorldCoord(pos.x, pos.y, pos.z)
-        if not onScreen then hide() return end
+        local atDoor = look.door ~= nil and current.areaBone == look.door and isLookedAt(current.entity)
+        if not onScreen and not atDoor then hide() return end
+        -- The handle of an open door can be behind the camera or far to the side: the menu is where you look then.
+        if atDoor and (not onScreen or math.abs(x - 0.5) > 0.2 or math.abs(y - 0.5) > 0.25) then x, y = 0.5, 0.5 end
         if current.body and isLookedAt(current.entity) then x, y = 0.5, 0.5 end -- on the crosshair, perfectly still
     end
 
@@ -758,6 +785,11 @@ local function lookFrame()
         local looked = isLookedAt(spot.entity)
         if pos and spot.body and looked then
             if #spot.options > 0 then body, inReach = spot, true end
+        elseif pos and looked and look.door and spot.areaBone == look.door and #spot.options > 0 then
+            -- An open door or its doorway is looked at: it wins, wherever its handle is.
+            local distance, x, y = fromCrosshair(pos)
+            spot.visible, spot.x, spot.y = distance ~= nil, x, y
+            best, bestAt, inReach = spot, -1.0, true
         elseif pos and onNearSide(spot, pos) then
             local distance, x, y = fromCrosshair(pos)
             local hidden = solid and not looked and #(pos - eye) > #(look.coords - eye) + 0.5
@@ -858,7 +890,7 @@ CreateThread(function()
             local now = GetGameTimer()
             if lookMode() then
                 local before = look.entity
-                look.entity, look.coords = lookAt(ped)
+                look.entity, look.coords, look.door = lookAtDoors(ped)
                 -- Something new under the crosshair: its options are looked up at once, at most every 50 ms.
                 if look.entity ~= before and look.entity then nextScan = math.min(nextScan, lastScan + 50) end
                 if look.entity then sleep = 50 end
