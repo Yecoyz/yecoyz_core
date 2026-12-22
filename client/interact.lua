@@ -672,7 +672,7 @@ local function drawDot(x, y, size, alpha, aspect)
 end
 
 -- 'look': the part or spot closest to the crosshair wins, and the thing itself when no part of it is.
-local PART_RADIUS, ON_SPOT, LOOSE_RADIUS = 0.6, 0.35, 1.5
+local PART_RADIUS, ON_SPOT, LOOSE_RADIUS = 0.8, 0.55, 1.5
 
 local function spotArea(spot, pos)
     if not spot.areaBone or not spot.entity then return pos end
@@ -744,7 +744,7 @@ local function lookFrame()
                 inReach = inReach or usable
                 local hold = current and current.key == key and 1.15 or 1.0 -- the open one lets go a little later
                 -- Picked when its dot is by the crosshair, or when you look at the part of the thing it belongs to.
-                local picked = distance <= (cfg.AimRadius or 0.035) * (hold > 1.0 and 1.5 or 1.0)
+                local picked = distance <= (cfg.AimRadius or 0.06) * (hold > 1.0 and 1.5 or 1.0)
                 if usable and look.coords and (looked or not spot.entity) then
                     local area = spotArea(spot, pos)
                     local off = math.min(#(look.coords - area), #(look.coords - pos))
@@ -799,7 +799,7 @@ local function aimFrame()
                     local dx, dy = (x - 0.5) * aspect, y - 0.5
                     local distance = math.sqrt(dx * dx + dy * dy)
                     -- The spot already open lets go a little later, so it does not flicker on the edge.
-                    local limit = (cfg.AimRadius or 0.035) * (current and current.key == key and 1.5 or 1.0)
+                    local limit = (cfg.AimRadius or 0.06) * (current and current.key == key and 1.5 or 1.0)
                     if distance <= limit and (not bestDistance or distance < bestDistance) then
                         best, bestDistance = spot, distance
                     end
