@@ -68,7 +68,7 @@ interface InteractData {
   options: { id: number; label: string; icon?: string }[]
   index: number
   key: string
-  scrollLabel?: string
+  showKey?: boolean
   x: number
   y: number
   marker?: boolean
@@ -91,7 +91,7 @@ function Interaction() {
       options={shown.options.map((o) => ({ id: o.id, label: o.label, icon: icon(o.icon) }))}
       index={Math.min(shown.index, shown.options.length) - 1} // Lua counts from 1, the component from 0
       keyName={shown.key}
-      scrollLabel={shown.scrollLabel}
+      showKey={shown.showKey}
       x={shown.x}
       y={shown.y}
       marker={shown.marker !== false}

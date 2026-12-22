@@ -1,15 +1,22 @@
-/* The root sits exactly on the spot (left/top); the marker, line and card are placed around it. */
+/* The root sits exactly on the spot (left/top); the marker and the pills are placed around it. */
 .interact {
   position: fixed;
   z-index: 5;
   width: 0;
   height: 0;
   pointer-events: none;
-  animation: y-fade var(--t-panel) ease-out both;
+  --pill: 30px;
+  animation: interact-in var(--t-fast) ease-out both;
 }
 
 .interact-leaving {
   animation: interact-out var(--t-fast) ease-in both;
+}
+
+@keyframes interact-in {
+  from {
+    opacity: 0;
+  }
 }
 
 @keyframes interact-out {
@@ -20,97 +27,75 @@
 
 .interact-marker {
   position: absolute;
-  left: -5px;
-  top: -5px;
-  width: 10px;
-  height: 10px;
-  background: var(--accent);
-  border: 2px solid var(--accent-ink);
-  border-radius: 2px;
-  box-shadow: 0 0 0 1px var(--accent-border);
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  background: var(--fg);
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.3);
 }
 
-.interact-line {
-  position: absolute;
-  left: 8px;
-  top: 0;
-  width: 16px;
-  height: 1px;
-  background: var(--accent-border);
-}
-
-.interact-card {
+/* The first pill is level with the spot. */
+.interact-list {
   position: absolute;
   left: 24px;
-  top: 0;
-  min-width: 190px;
-  overflow: hidden;
-  background: rgba(24, 24, 27, 0.96);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-float);
-  transform: translateY(-50%);
+  top: calc(var(--pill) / -2);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.interact-flip .interact-line {
-  left: -24px;
-}
-
-.interact-flip .interact-card {
+.interact-flip .interact-list {
   left: auto;
   right: 24px;
 }
 
-.interact-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 9px 6px 6px;
-  list-style: none;
+.interact-up .interact-list {
+  top: auto;
+  bottom: calc(var(--pill) / -2);
 }
 
 .interact-option {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 34px;
-  padding: 4px 8px;
-  border-radius: var(--radius-md);
-  color: var(--dim);
-  font-size: 0.8125rem;
-  font-weight: 600;
+  gap: 8px;
+  height: var(--pill);
+  padding: 0 14px 0 10px;
+  background: rgba(24, 24, 27, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  color: var(--fg);
+  font-size: 0.78rem;
+  font-weight: 500;
   white-space: nowrap;
   transition: background var(--t-fast), color var(--t-fast);
 }
 
 .interact-option.active {
-  background: var(--accent-soft);
-  color: var(--fg);
+  background: #fff;
+  border-color: #fff;
+  color: var(--accent-ink);
 }
 
 .interact-icon {
   display: flex;
   flex-shrink: 0;
-  color: var(--dim);
-}
-
-.interact-option.active .interact-icon {
-  color: var(--accent);
+  justify-content: center;
+  width: 16px;
 }
 
 .interact-label {
   flex: 1;
-}
-
-.interact-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 8px 14px;
-  border-top: 1px solid var(--line);
+  text-align: center;
 }
 
 .interact-count {
+  align-self: center;
   color: var(--fg);
+  font-size: 0.7rem;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }

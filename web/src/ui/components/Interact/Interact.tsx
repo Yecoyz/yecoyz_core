@@ -9,25 +9,26 @@ export interface InteractOption {
   icon?: ReactNode
 }
 
-// An interaction menu pinned to a spot in the world (a prop, a door handle). A sand marker sits on the spot and the
-// card hangs beside it. The selected option carries the key, the player scrolls to move it through the others.
+// An interaction menu pinned to a spot in the world (a prop, a door handle): a column of pills beside the spot, the first
+// one level with it. The selected pill is light, the player scrolls to move it through the others.
 // `x` and `y` are the screen position of the spot as a fraction (0-1); update them every frame from the game.
-// The card flips to the left side of the marker near the right edge. Show it without NUI focus.
+// The menu flips to the left near the right edge and upwards near the bottom. Show it without NUI focus.
 export function Interact({
   options,
   index,
   keyName,
-  scrollLabel = 'Scroll',
+  showKey = false,
   x,
   y,
-  rows = 5,
+  rows = 6,
   marker = true,
   leaving,
 }: {
   options: InteractOption[]
   index: number
   keyName: string
-  scrollLabel?: ReactNode
+  /** the key on the selected option */
+  showKey?: boolean
   x: number
   y: number
   rows?: number
@@ -35,40 +36,33 @@ export function Interact({
   marker?: boolean
   leaving?: boolean
 }) {
-  const many = options.length > 1
   // A window of `rows` options that keeps the selected one in view.
   const start = Math.min(Math.max(0, index - Math.floor(rows / 2)), Math.max(0, options.length - rows))
   const visible = options.slice(start, start + rows)
 
   return (
     <div
-      className={cx('interact', x > 0.72 && 'interact-flip', leaving && 'interact-leaving')}
+      className={cx('interact', x > 0.78 && 'interact-flip', y > 0.78 && 'interact-up', leaving && 'interact-leaving')}
       style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
     >
       {marker && <span className="interact-marker" />}
-      <span className="interact-line" />
-      <div className="interact-card">
-        <ul className="interact-list">
-          {visible.map((option, i) => {
-            const active = start + i === index
-            return (
-              <li key={option.id} className={cx('interact-option', active && 'active')}>
-                {option.icon && <span className="interact-icon">{option.icon}</span>}
-                <span className="interact-label">{option.label}</span>
-                {active && <Keycap accent>{keyName}</Keycap>}
-              </li>
-            )
-          })}
-        </ul>
-        {many && (
-          <div className="interact-foot">
-            <span className="label">{scrollLabel}</span>
-            <span className="label num interact-count">
-              {index + 1} / {options.length}
-            </span>
-          </div>
+      <ul className="interact-list">
+        {visible.map((option, i) => {
+          const active = start + i === index
+          return (
+            <li key={option.id} className={cx('interact-option', active && 'active')}>
+              <span className="interact-icon">{option.icon}</span>
+              <span className="interact-label">{option.label}</span>
+              {showKey && active && <Keycap>{keyName}</Keycap>}
+            </li>
+          )
+        })}
+        {options.length > rows && (
+          <li className="interact-count num">
+            {index + 1} / {options.length}
+          </li>
         )}
-      </div>
+      </ul>
     </div>
   )
 }

@@ -8,11 +8,14 @@
 --       -- models = { "prop_atm_01" },   -- ... every entity of these models ...
 --       -- global = 'vehicle',             -- ... or every 'vehicle' | 'ped' | 'player' | 'object' (objects are heavy)
 --       distance = 2.0,                    -- how close the player has to be to the spot (default Config.Interact.Distance)
---       bone = 'door_dside_f',             -- entities: pin the menu to a bone (a list picks the closest one)
+--       bone = 'door_dside_f',             -- entities: pin the menu to a bone (a list picks the closest one, a list
+--                                          -- inside the list the first one the entity has)
+--       radius = 0.85,                     -- 'look': looking this close to the spot counts as looking at it (metres)
+--       areaBone = 'door_dside_f',         -- 'look': measure that from halfway between the spot and this bone
 --       offset = vec3(0.0, 0.0, 1.0),      -- entities: or to an offset from the entity
 --       throughWalls = true,               -- also show it when a wall or a closed door is in the way
 --       options = {
---           { name = 'open', label = 'Open door', icon = 'door-open',
+--           { name = 'open', label = 'Open door', icon = 'door-open',   -- label can be a function(entity)
 --             onSelect = function(data) end,          -- data: { entity, netId, coords, distance, name, id }
 --             -- event = 'x:open', serverEvent = 'x:open', command = 'open',   (alternatives to onSelect)
 --             -- distance = 1.5, jobs = 'police', items = 'lockpick', inVehicle = true,
@@ -23,9 +26,10 @@
 --   Core.RemoveInteraction(id)
 --   Core.SetInteractionsDisabled(true)   -- e.g. during a minigame
 --
--- The options of one spot are shown together. Config.Interact.Mode 'aim' (default): every spot near you shows a dot,
--- in reach a crosshair dot appears in the middle of the screen, and the menu opens on the spot you aim the crosshair
--- at. 'nearest': the closest spot in reach opens by itself. Icons are lucide names ('door-open', 'lock', 'hand').
+-- The options of one spot are shown together. Config.Interact.Mode 'look' (default): look at a thing and its menu
+-- opens where you look; a part of it (bone or offset, like a door handle) has its own menu, pinned to that part, while
+-- you look near it. 'aim': every spot near you shows a dot and the menu opens on the dot you put the crosshair on.
+-- 'nearest': the closest spot in reach opens by itself. Icons are lucide names ('door-open', 'lock', 'hand').
 -- Registrations are removed when the resource that added them stops.
 local C = Core.Client
 local cfg = Config.Interact or {}
@@ -36,12 +40,15 @@ local nextId, nextUid = 0, 0
 local current            -- the spot being shown
 local shown              -- what the page has been sent: { key, sig, index, x, y }
 local selectedUid        -- the selected option, kept across rescans
-local nextScan, lastUse, targetSeq = 0, 0, 0
-local spots = {}         -- aim mode: every spot that shows a dot, by key
+local nextScan, lastScan, lastUse, targetSeq = 0, 0, 0, 0
+local spots = {}         -- aim and look mode: every spot near you, by key
+local look = {}          -- look mode: what the crosshair is on: { entity, coords }
 
 local DOT_TXD, DOT = 'yecoyz_core_interact', 'dot'
 
+-- Both 'aim' and 'look' use the crosshair and draw dots.
 local function aimMode() return cfg.Mode ~= 'nearest' end
+local function lookMode() return cfg.Mode ~= 'nearest' and cfg.Mode ~= 'aim' end
 
 local POOLS = { vehicle = 'CVehicle', ped = 'CPed', object = 'CObject' }
 -- Scroll up / down: the mouse wheel in every context the game has for it.
@@ -74,7 +81,7 @@ local function normalizeOptions(list)
             out[#out + 1] = {
                 uid = nextUid,
                 name = o.name or tostring(nextUid),
-                label = tostring(o.label),
+                label = o.label,
                 icon = o.icon,
                 onSelect = o.onSelect,
                 event = o.event,
@@ -101,6 +108,8 @@ function C.AddInteraction(data)
         options = normalizeOptions(data.options),
         offset = data.offset,
         throughWalls = data.throughWalls == true,
+        radius = tonumber(data.radius),
+        areaBone = data.areaBone,
     }
     assert(#reg.options > 0, 'AddInteraction: options needs at least one entry with a label')
 
@@ -149,7 +158,7 @@ function C.GetActiveInteraction()
     if not current or not shown then return nil end
     local options = {}
     for i, entry in ipairs(current.options) do
-        options[i] = { name = entry.opt.name, label = entry.opt.label }
+        options[i] = { name = entry.opt.name, label = entry.label }
     end
     return { index = shown.index, options = options }
 end
@@ -174,7 +183,11 @@ local function entityAnchor(reg, entity, from)
     if reg.bones then
         local best, bestBone, bestDist
         for _, name in ipairs(reg.bones) do
-            local bone = GetEntityBoneIndexByName(entity, name)
+            local bone = -1
+            for _, one in ipairs(type(name) == 'table' and name or { name }) do
+                bone = GetEntityBoneIndexByName(entity, one)
+                if bone ~= -1 then break end
+            end
             if bone ~= -1 then
                 local pos = GetWorldPositionOfEntityBone(entity, bone)
                 local dist = #(pos - from)
@@ -229,6 +242,46 @@ local function spotVisible(spot, ped)
     return canSee(eye, spot.pos, spot.entity) or canSee(eye, spot.pos + vec3(0.0, 0.0, 0.4), spot.entity)
 end
 
+---------------------------------------------------------------------------------------------------------------------
+-- Look mode: what the crosshair is on
+---------------------------------------------------------------------------------------------------------------------
+-- Map, vehicles, peds and objects. Glass counts: looking at a side window is looking at that side of the car.
+local LOOK_FLAGS, LOOK_IGNORE, LOOK_REACH = 31, 4, 6.0
+
+local function cameraForward()
+    local rot = GetFinalRenderedCamRot(2)
+    local pitch, yaw = math.rad(rot.x), math.rad(rot.z)
+    return vec3(-math.sin(yaw) * math.cos(pitch), math.cos(yaw) * math.cos(pitch), math.sin(pitch))
+end
+
+-- Returns the entity under the crosshair (nil for the map) and the point that is looked at (nil when nothing is near).
+local function lookAt(ped)
+    local eye, forward = GetFinalRenderedCamCoord(), cameraForward()
+    local to = eye + forward * (#(eye - GetEntityCoords(ped)) + LOOK_REACH)
+    local from, ignore = eye, ped
+    for _ = 1, 3 do
+        local ray = StartExpensiveSynchronousShapeTestLosProbe(from.x, from.y, from.z, to.x, to.y, to.z, LOOK_FLAGS, ignore, LOOK_IGNORE)
+        local _, hit, at, _, entity = GetShapeTestResult(ray)
+        if not hit or hit == 0 then return nil, nil end
+        local kind = entity and entity ~= 0 and GetEntityType(entity) or 0
+        if kind == 0 then return nil, at end
+        -- A lamp on a car or a gun in a hand belongs to the one that carries it.
+        local carrier = kind == 3 and IsEntityAttached(entity) and GetEntityAttachedTo(entity) or 0
+        if carrier == ped or entity == ped then
+            from, ignore = at, entity -- something in the player's own hands: look past it
+        elseif carrier ~= 0 and GetEntityType(carrier) ~= 3 and GetEntityType(carrier) ~= 0 then
+            return carrier, at
+        else
+            return entity, at
+        end
+    end
+    return nil, nil
+end
+
+local function isLookedAt(entity)
+    return entity ~= nil and look.entity == entity and look.coords ~= nil
+end
+
 local function optionAvailable(opt, entity, dist, coords, inVehicle)
     if inVehicle and cfg.HideInVehicle ~= false and not opt.inVehicle then return false end
     if opt.jobs and not C.HasJob(opt.jobs) then return false end
@@ -259,6 +312,13 @@ local function closestObject(reg, hash, from, now)
     return found.entity
 end
 
+local function optionLabel(opt, entity)
+    if type(opt.label) == 'string' then return opt.label end
+    if type(opt.label) == 'number' then return tostring(opt.label) end
+    local ok, label = pcall(opt.label, entity)
+    return ok and tostring(label) or opt.name
+end
+
 local function scan(ped)
     local from = GetEntityCoords(ped)
     local now = GetGameTimer()
@@ -280,6 +340,17 @@ local function scan(ped)
     -- further out than the reach (aim mode, up to `hint` more) is kept without options: it only shows its dot.
     local function offer(reg, entity, pos, bone)
         local dist = #(pos - from)
+        local body = entity ~= nil and not reg.bones and not reg.offset -- the thing itself, not a part of it
+        if lookMode() and entity then
+            if isLookedAt(entity) then
+                if body then
+                    pos = look.coords
+                    dist = math.min(dist, #(pos - from))
+                end
+            elseif reg.global then
+                return -- every car and person would show dots; theirs come when you look at them
+            end
+        end
         if dist > reg.distance + hint then return end
 
         local key = entity
@@ -292,11 +363,12 @@ local function scan(ped)
             local needed = dist <= reach or not spot or (reg.throughWalls and not spot.throughWalls)
             if needed and dist <= reach + hint and optionAvailable(opt, entity, dist, pos, inVehicle) then
                 if not spot then
-                    spot = { key = key, entity = entity, bone = bone, offset = reg.offset, pos = pos, dist = dist, options = {} }
+                    spot = { key = key, entity = entity, bone = bone, offset = reg.offset, pos = pos, dist = dist, options = {},
+                        body = body, radius = reg.radius, areaBone = reg.areaBone }
                     spots[key] = spot
                 end
                 spot.throughWalls = spot.throughWalls or reg.throughWalls
-                if dist <= reach then spot.options[#spot.options + 1] = { opt = opt, reg = reg } end
+                if dist <= reach then spot.options[#spot.options + 1] = { opt = opt, reg = reg, label = optionLabel(opt, entity) } end
             end
         end
     end
@@ -319,7 +391,12 @@ local function scan(ped)
         else
             for hash, kind in pairs(reg.models) do
                 if kind == 'object' then
-                    offerEntity(reg, closestObject(reg, hash, from, now))
+                    local closest = closestObject(reg, hash, from, now)
+                    offerEntity(reg, closest)
+                    -- Two of the same next to each other: the one looked at, also when it isn't the closest.
+                    if look.entity and look.entity ~= closest and GetEntityModel(look.entity) == hash then
+                        offerEntity(reg, look.entity)
+                    end
                 else
                     pool(kind, reg)
                 end
@@ -350,7 +427,7 @@ local function scan(ped)
 
     if cfg.LineOfSight ~= false then
         for key, spot in pairs(spots) do
-            if not spot.throughWalls and not spotVisible(spot, ped) then spots[key] = nil end
+            if not spot.throughWalls and not isLookedAt(spot.entity) and not spotVisible(spot, ped) then spots[key] = nil end
         end
     end
 
@@ -405,6 +482,7 @@ local function spotPosition(spot)
     local entity = spot.entity
     if not entity then return spot.pos end
     if not DoesEntityExist(entity) then return nil end
+    if spot.body and isLookedAt(entity) then return look.coords end
     if spot.bone then return GetWorldPositionOfEntityBone(entity, spot.bone) end
     if spot.offset then return GetOffsetFromEntityInWorldCoords(entity, spot.offset.x, spot.offset.y, spot.offset.z) end
     return GetEntityCoords(entity)
@@ -416,7 +494,7 @@ end
 
 local function signature()
     local uids = {}
-    for i, entry in ipairs(current.options) do uids[i] = entry.opt.uid end
+    for i, entry in ipairs(current.options) do uids[i] = entry.opt.uid .. entry.label end
     return table.concat(uids, ',')
 end
 
@@ -468,6 +546,7 @@ local function frame()
         local onScreen
         onScreen, x, y = GetScreenCoordFromWorldCoord(pos.x, pos.y, pos.z)
         if not onScreen then hide() return end
+        if current.body and isLookedAt(current.entity) then x, y = 0.5, 0.5 end -- on the crosshair, perfectly still
     end
 
     local count = #current.options
@@ -489,7 +568,7 @@ local function frame()
         if not shown or shown.key ~= current.key then targetSeq = targetSeq + 1 end
         if ox then
             local entry = current.options[index]
-            local text = ('**[%s]** %s'):format(keyLabel(), entry.opt.label)
+            local text = ('**[%s]** %s'):format(keyLabel(), entry.label)
             -- Two spaces and a line break: a new line in markdown.
             if count > 1 then text = ('%s  \n%s %d / %d'):format(text, cfg.ScrollLabel or 'Scroll', index, count) end
             exports.ox_lib:showTextUI(text, { position = cfg.OxPosition or 'right-center', icon = entry.opt.icon })
@@ -498,13 +577,14 @@ local function frame()
         end
         local options = {}
         for i, entry in ipairs(current.options) do
-            options[i] = { id = entry.opt.uid, label = entry.opt.label, icon = entry.opt.icon }
+            options[i] = { id = entry.opt.uid, label = entry.label, icon = entry.opt.icon }
         end
         Core.SendUI('interact:show', {
             target = targetSeq,
             options = options,
             index = index,
             key = keyLabel(),
+            showKey = cfg.ShowKey == true,
             scrollLabel = cfg.ScrollLabel,
             x = x,
             y = y,
@@ -555,7 +635,82 @@ local function drawDot(x, y, size, alpha, aspect)
     DrawSprite(DOT_TXD, DOT, x, y, h / aspect, h, 0.0, 255, 255, 255, alpha)
 end
 
--- Runs every frame while any spot is near: picks the spot under the crosshair and draws the dots.
+-- 'look': a part of the thing looked at wins, then a spot right under the crosshair, then the thing itself.
+local PART_RADIUS, ON_SPOT, LOOSE_RADIUS = 0.6, 0.35, 1.5
+
+local function spotArea(spot, pos)
+    if not spot.areaBone or not spot.entity then return pos end
+    local bone = GetEntityBoneIndexByName(spot.entity, spot.areaBone)
+    if bone == -1 then return pos end
+    return (pos + GetWorldPositionOfEntityBone(spot.entity, bone)) * 0.5
+end
+
+-- A handle on the far side of a car has no dot and can't be picked through the car.
+local function onNearSide(spot, pos)
+    if not spot.bone or GetEntityType(spot.entity) ~= 2 then return true end
+    local at = GetOffsetFromEntityGivenWorldCoords(spot.entity, pos.x, pos.y, pos.z)
+    if math.abs(at.x) < 0.3 then return true end
+    local cam = GetFinalRenderedCamCoord()
+    local eye = GetOffsetFromEntityGivenWorldCoords(spot.entity, cam.x, cam.y, cam.z)
+    return at.x * eye.x > 0.0
+end
+
+local function lookFrame()
+    local aspect = GetAspectRatio(false)
+    local eye = GetFinalRenderedCamCoord()
+    local solid = look.entity and GetEntityType(look.entity) ~= 3 -- a car or a person hides what is behind it
+    local part, partAt, aimed, aimedAt, body, loose, looseAt
+    local inReach = false
+
+    for key, spot in pairs(spots) do
+        spot.visible = false
+        local pos = spotPosition(spot)
+        local looked = isLookedAt(spot.entity)
+        if pos and spot.body and looked then
+            if #spot.options > 0 then body, inReach = spot, true end
+        elseif pos and onNearSide(spot, pos) then
+            local onScreen, x, y = GetScreenCoordFromWorldCoord(pos.x, pos.y, pos.z)
+            local hidden = solid and not looked and #(pos - eye) > #(look.coords - eye) + 0.5
+            if onScreen and not hidden then
+                spot.visible, spot.x, spot.y = true, x, y
+                if #spot.options > 0 then
+                    inReach = true
+                    local hold = current and current.key == key and 1.15 or 1.0 -- the open one lets go a little later
+                    if look.coords and (looked or not spot.entity) then
+                        local distance = #(look.coords - spotArea(spot, pos))
+                        local limit = (spot.radius or (looked and PART_RADIUS or ON_SPOT)) * hold
+                        if distance <= limit and (not partAt or distance / hold < partAt) then
+                            part, partAt = spot, distance / hold
+                        elseif looked and not solid and distance <= LOOSE_RADIUS and (not looseAt or distance < looseAt) then
+                            loose, looseAt = spot, distance
+                        end
+                    end
+                    local dx, dy = (x - 0.5) * aspect, y - 0.5
+                    local distance = math.sqrt(dx * dx + dy * dy)
+                    if distance <= (cfg.AimRadius or 0.035) * (hold > 1.0 and 1.5 or 1.0) and (not aimedAt or distance < aimedAt) then
+                        aimed, aimedAt = spot, distance
+                    end
+                end
+            end
+        end
+    end
+
+    local best = part or aimed or body or loose
+    setCurrent(best)
+
+    loadDot()
+    for _, spot in pairs(spots) do
+        if spot.visible then
+            if spot == best then drawDot(spot.x, spot.y, 16.0, 255, aspect)
+            elseif #spot.options > 0 then drawDot(spot.x, spot.y, 11.0, 190, aspect)
+            else drawDot(spot.x, spot.y, 9.0, 120, aspect) end
+        end
+    end
+    if best and best == body then drawDot(0.5, 0.5, 16.0, 255, aspect)
+    elseif inReach then drawDot(0.5, 0.5, 9.0, 200, aspect) end
+end
+
+-- 'aim', every frame while any spot is near: picks the spot under the crosshair and draws the dots.
 local function aimFrame()
     local aspect = GetAspectRatio(false)
     local best, bestDistance
@@ -606,7 +761,15 @@ CreateThread(function()
         local ped = not disabled and next(regs) and playerState()
         if ped then
             local now = GetGameTimer()
+            if lookMode() then
+                local before = look.entity
+                look.entity, look.coords = lookAt(ped)
+                -- Something new under the crosshair: its options are looked up at once, at most every 50 ms.
+                if look.entity ~= before and look.entity then nextScan = math.min(nextScan, lastScan + 50) end
+                if look.entity then sleep = 50 end
+            end
             if now >= nextScan then
+                lastScan = now
                 nextScan = now + interval
                 local all, best = scan(ped)
                 if aimMode() then
@@ -618,7 +781,7 @@ CreateThread(function()
                 end
             end
             if aimMode() and next(spots) then
-                aimFrame()
+                if lookMode() then lookFrame() else aimFrame() end
                 sleep = 0
             end
             if current then
@@ -626,7 +789,7 @@ CreateThread(function()
                 if current then sleep = 0 end
             end
         else
-            spots = {}
+            spots, look = {}, {}
             setCurrent(nil)
         end
         Wait(sleep)

@@ -14,11 +14,13 @@ Config = {
     Interact = {
         Enabled = true,
         UI = 'yecoyz', -- 'yecoyz' (a menu on the spot) | 'ox_lib' (ox_lib's text UI shows the selected option)
+        -- 'look': look at a thing and its menu opens there; a door handle and other parts have their own.
         -- 'aim': spots near you show a dot, in reach a crosshair dot appears and the menu opens on the spot you aim it
         -- at. 'nearest': the menu of the closest spot in reach opens by itself (no dots).
-        Mode = 'aim',
-        HintDistance = 3.0, -- aim: dots show this many metres further out than an interaction's reach
-        AimRadius = 0.035, -- aim: how close the crosshair has to be to a dot, as a share of the screen height
+        Mode = 'look',
+        ShowKey = false, -- show the key on the selected option
+        HintDistance = 3.0, -- look and aim: dots show this many metres further out than an interaction's reach
+        AimRadius = 0.035, -- look and aim: how close the crosshair has to be to a dot, as a share of the screen height
         OxPosition = 'right-center', -- where ox_lib's text UI sits: 'right-center' | 'left-center' | 'top-center' | 'bottom-center'
         Key = 38, -- control that uses the selected option (38 = E). Scrolling switches between the options.
         KeyLabel = 'E', -- shown when the game can't tell which key the control is bound to
@@ -27,6 +29,19 @@ Config = {
         LineOfSight = true, -- spots behind a wall or a closed door are hidden (throughWalls = true on an interaction skips it)
         HideInVehicle = true, -- nothing shows in a vehicle, except options with inVehicle = true
         ScrollLabel = 'Scroll', -- text next to the 1 / 3 counter
+    },
+
+    -- Car doors as interactions: look at a door to get in on that side or to open and close it, at the front or rear end
+    -- for the bonnet and the boot. Needs Interact.Mode = 'look'. Turn off the doors of your target script if you use it.
+    VehicleDoors = {
+        Enabled = false,
+        Distance = 1.8, -- metres from the handle
+        Labels = {
+            Enter = 'Get in',
+            Open = 'Open door', Close = 'Close door',
+            OpenBonnet = 'Open bonnet', CloseBonnet = 'Close bonnet',
+            OpenTrunk = 'Open boot', CloseTrunk = 'Close boot',
+        },
     },
 
     -- ESX has no boss flag on jobs: these grade names count as boss in GetJob().isBoss.

@@ -251,9 +251,9 @@ icon; `icon` takes any [lucide](https://lucide.dev/icons) name (`'bell'`) to rep
 
 ## Interactions
 
-A target system without the target key. Every spot near you shows a small dot. Once you are in reach a crosshair dot
-appears in the middle of the screen: put it on the spot's dot and the menu opens there. If it has several options,
-scroll the mouse wheel to switch between them and press `E` to use the selected one.
+A target system without the target key: look at a car, a person or a prop and its menu opens where you look. Parts with
+a menu of their own, like a door handle, show it on that part while you look near it. Spots on the map show a small dot;
+put the crosshair on it. Scroll the mouse wheel to switch between the options and press `E` to use the selected one.
 
 ```lua
 local id = Core.AddInteraction({
@@ -274,7 +274,7 @@ Where the menu appears (use one of them):
 | Field | Spot |
 |---|---|
 | `coords` | A fixed position |
-| `entity` / `netId` | One entity. `bone = 'door_dside_f'` (or a list, the closest is used) or `offset = vec3(...)` pins the menu to a part of it, like a door handle |
+| `entity` / `netId` | One entity. `bone = 'door_dside_f'` (or a list, the closest is used) or `offset = vec3(...)` pins the menu to a part of it, like a door handle. `radius` is how close to that part (metres) you must look, `areaBone` measures it from halfway to another bone |
 | `models = { 'prop_atm_01' }` | Every entity of these models |
 | `global = 'vehicle'` | Every `'vehicle'`, `'ped'` (not players), `'player'` or `'object'` (heavy, prefer `models`) |
 
@@ -282,7 +282,7 @@ Per option:
 
 | Field | |
 |---|---|
-| `label` | Required. `name` identifies the option, `icon` is a [lucide](https://lucide.dev/icons) name |
+| `label` | Required, a text or a `function(entity)` that returns it. `name` identifies the option, `icon` is a [lucide](https://lucide.dev/icons) name |
 | `onSelect(data)` | Called with `{ entity, netId, coords, distance, name, id }` |
 | `event` / `serverEvent` / `command` | Alternatives to `onSelect`. `serverEvent` gets the data without `entity` (use `netId`) |
 | `distance` | Shorter range than the registration |
@@ -294,8 +294,13 @@ The options of one spot are shown together. Registrations are removed when the r
 key, distance and scan rate are in `Config.Interact`, as are the aiming settings: `HintDistance` (how many metres
 further out than the reach the dots show) and `AimRadius` (how close the crosshair must be to a dot, as a share of the
 screen height). Spots behind a wall or a closed door are hidden; set `throughWalls = true` on an interaction to show it
-anyway, or `LineOfSight = false` to turn the check off for all of them. `Mode = 'nearest'` turns the dots and crosshair off: the menu of the closest spot in reach then opens by
-itself.
+anyway, or `LineOfSight = false` to turn the check off for all of them. `Mode = 'aim'` opens every menu on its
+dot only, and `Mode = 'nearest'` turns the dots and crosshair off: the menu of the closest spot in reach then opens by
+itself. `ShowKey = true` shows the key on the selected option.
+
+`Config.VehicleDoors.Enabled = true` adds the car doors: look at a door to get in on that side or to open and close it,
+and at the front or rear end for the bonnet and the boot. It needs `Mode = 'look'`; turn off the doors of your target
+script if you use it.
 
 `Config.Interact.UI = 'ox_lib'` shows the selected option as ox_lib's text UI (`[E] Lock door`, with `Scroll 2 / 3`
 below when there are several) instead of the menu on the spot, since ox_lib has nothing to pin to the world. Scrolling,
