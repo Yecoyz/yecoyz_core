@@ -10,7 +10,7 @@ export interface InteractOption {
 }
 
 // An interaction menu pinned to a spot in the world (a prop, a door handle): a column of pills beside the spot, the first
-// one level with it. The selected pill is light, the player scrolls to move it through the others.
+// one level with it. A sand highlight glides to the selected one as the player scrolls, and blinks when `pressed` changes.
 // `x` and `y` are the screen position of the spot as a fraction (0-1); update them every frame from the game.
 // The menu flips to the left near the right edge and upwards near the bottom. Show it without NUI focus.
 export function Interact({
@@ -22,6 +22,7 @@ export function Interact({
   y,
   rows = 6,
   marker = true,
+  pressed = 0,
   leaving,
 }: {
   options: InteractOption[]
@@ -34,6 +35,8 @@ export function Interact({
   rows?: number
   /** false when the game draws its own marker on the spot */
   marker?: boolean
+  /** count up on every use of an option: the highlight blinks */
+  pressed?: number
   leaving?: boolean
 }) {
   // A window of `rows` options that keeps the selected one in view.
@@ -47,10 +50,13 @@ export function Interact({
     >
       {marker && <span className="interact-marker" />}
       <ul className="interact-list">
+        <li className="interact-highlight" style={{ transform: `translateY(calc((var(--pill) + var(--gap)) * ${index - start}))` }}>
+          <span key={pressed} className={cx(pressed > 0 && 'interact-pressed')} />
+        </li>
         {visible.map((option, i) => {
           const active = start + i === index
           return (
-            <li key={option.id} className={cx('interact-option', active && 'active')}>
+            <li key={option.id} className={cx('interact-option', active && 'active')} style={{ animationDelay: `${i * 35}ms` }}>
               <span className="interact-icon">{option.icon}</span>
               <span className="interact-label">{option.label}</span>
               {showKey && active && <Keycap>{keyName}</Keycap>}

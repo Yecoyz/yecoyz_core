@@ -6,6 +6,8 @@
   height: 0;
   pointer-events: none;
   --pill: 30px;
+  --gap: 3px;
+  --from: -10px; /* the pills slide out from the spot */
   animation: interact-in var(--t-fast) ease-out both;
 }
 
@@ -22,6 +24,29 @@
 @keyframes interact-out {
   to {
     opacity: 0;
+    transform: translateX(calc(var(--from) / 2));
+  }
+}
+
+@keyframes interact-pill {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from)) scale(0.94);
+  }
+}
+
+@keyframes interact-press {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(0.95);
+    background: var(--accent-strong);
+    box-shadow: 0 0 0 0 var(--accent-border);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 9px transparent;
   }
 }
 
@@ -31,9 +56,9 @@
   top: -4px;
   width: 8px;
   height: 8px;
-  background: var(--fg);
+  background: var(--accent);
   border-radius: 50%;
-  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.3);
+  box-shadow: 0 0 0 4px var(--accent-border);
 }
 
 /* The first pill is level with the spot. */
@@ -43,10 +68,14 @@
   top: calc(var(--pill) / -2);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--gap);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.interact-flip {
+  --from: 10px;
 }
 
 .interact-flip .interact-list {
@@ -59,25 +88,50 @@
   bottom: calc(var(--pill) / -2);
 }
 
+/* Behind the selected pill; glides when the selection moves. */
+.interact-highlight {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  height: var(--pill);
+  transition: transform 180ms var(--ease-out);
+}
+
+.interact-highlight span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  box-shadow: 0 2px 12px rgba(232, 217, 176, 0.25);
+  animation: interact-pill 220ms var(--ease-out) both;
+}
+
+.interact-highlight .interact-pressed {
+  animation: interact-press 320ms ease-out;
+}
+
 .interact-option {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   height: var(--pill);
   padding: 0 14px 0 10px;
   background: rgba(24, 24, 27, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--accent-soft);
   border-radius: 999px;
   color: var(--fg);
   font-size: 0.78rem;
   font-weight: 500;
   white-space: nowrap;
-  transition: background var(--t-fast), color var(--t-fast);
+  transition: color var(--t-fast);
+  animation: interact-pill 220ms var(--ease-out) backwards;
 }
 
 .interact-option.active {
-  background: #fff;
-  border-color: #fff;
+  z-index: 2;
+  background: none;
+  border-color: transparent;
   color: var(--accent-ink);
 }
 
@@ -86,6 +140,12 @@
   flex-shrink: 0;
   justify-content: center;
   width: 16px;
+  color: var(--accent);
+  transition: color var(--t-fast);
+}
+
+.interact-option.active .interact-icon {
+  color: inherit;
 }
 
 .interact-label {

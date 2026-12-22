@@ -76,12 +76,17 @@ interface InteractData {
 
 function Interaction() {
   const [state, setState] = useState<InteractData | null>(null)
+  const [pressed, setPressed] = useState(0)
   const [shown, leaving] = usePresence(state)
 
-  useNuiEvent<InteractData>('interact:show', setState)
+  useNuiEvent<InteractData>('interact:show', (data) => {
+    if (data.target !== state?.target) setPressed(0) // a new menu opens without the blink
+    setState(data)
+  })
   // The anchor moves every frame: only x and y change.
   useNuiEvent<{ x: number; y: number }>('interact:move', (pos) => setState((s) => (s ? { ...s, ...pos } : s)))
   useNuiEvent('interact:hide', () => setState(null))
+  useNuiEvent('interact:press', () => setPressed((n) => n + 1))
 
   if (!shown) return null
 
@@ -92,6 +97,7 @@ function Interaction() {
       index={Math.min(shown.index, shown.options.length) - 1} // Lua counts from 1, the component from 0
       keyName={shown.key}
       showKey={shown.showKey}
+      pressed={pressed}
       x={shown.x}
       y={shown.y}
       marker={shown.marker !== false}

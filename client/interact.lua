@@ -601,6 +601,7 @@ local function frame()
         local now = GetGameTimer()
         if now - lastUse > 300 then
             lastUse = now
+            if not ox then Core.SendUI('interact:press') end
             use(current.options[index])
             nextScan = 0 -- options may have changed
         end
@@ -632,7 +633,7 @@ end
 -- `size` in pixels at 1080p.
 local function drawDot(x, y, size, alpha, aspect)
     local h = size / 1080.0
-    DrawSprite(DOT_TXD, DOT, x, y, h / aspect, h, 0.0, 255, 255, 255, alpha)
+    DrawSprite(DOT_TXD, DOT, x, y, h / aspect, h, 0.0, 232, 217, 176, alpha) -- the theme's sand
 end
 
 -- 'look': a part of the thing looked at wins, then a spot right under the crosshair, then the thing itself.
@@ -653,6 +654,29 @@ local function onNearSide(spot, pos)
     local cam = GetFinalRenderedCamCoord()
     local eye = GetOffsetFromEntityGivenWorldCoords(spot.entity, cam.x, cam.y, cam.z)
     return at.x * eye.x > 0.0
+end
+
+-- Dots grow and fade towards what they should be instead of jumping. By spot key, since the spots are made anew all the time.
+local dotState = {}
+
+local function easeDot(key, x, y, size, alpha, aspect)
+    local dot = dotState[key]
+    if not dot then
+        dot = { size = size * 0.4, alpha = 0.0 }
+        dotState[key] = dot
+    end
+    local step = math.min(1.0, GetFrameTime() * 14.0)
+    dot.size = dot.size + (size - dot.size) * step
+    dot.alpha = dot.alpha + (alpha - dot.alpha) * step
+    dot.drawn = GetGameTimer()
+    drawDot(x, y, dot.size, math.floor(dot.alpha), aspect)
+end
+
+local function forgetDots()
+    local now = GetGameTimer()
+    for key, dot in pairs(dotState) do
+        if now - dot.drawn > 150 then dotState[key] = nil end
+    end
 end
 
 local function lookFrame()
@@ -701,13 +725,14 @@ local function lookFrame()
     loadDot()
     for _, spot in pairs(spots) do
         if spot.visible then
-            if spot == best then drawDot(spot.x, spot.y, 16.0, 255, aspect)
-            elseif #spot.options > 0 then drawDot(spot.x, spot.y, 11.0, 190, aspect)
-            else drawDot(spot.x, spot.y, 9.0, 120, aspect) end
+            if spot == best then easeDot(spot.key, spot.x, spot.y, 16.0, 255, aspect)
+            elseif #spot.options > 0 then easeDot(spot.key, spot.x, spot.y, 11.0, 190, aspect)
+            else easeDot(spot.key, spot.x, spot.y, 9.0, 120, aspect) end
         end
     end
-    if best and best == body then drawDot(0.5, 0.5, 16.0, 255, aspect)
-    elseif inReach then drawDot(0.5, 0.5, 9.0, 200, aspect) end
+    if best and best == body then easeDot('crosshair', 0.5, 0.5, 16.0, 255, aspect)
+    elseif inReach then easeDot('crosshair', 0.5, 0.5, 9.0, 200, aspect) end
+    forgetDots()
 end
 
 -- 'aim', every frame while any spot is near: picks the spot under the crosshair and draws the dots.
