@@ -42,6 +42,9 @@ Config = {
             OpenBonnet = 'Open bonnet', CloseBonnet = 'Close bonnet',
             OpenTrunk = 'Open boot', CloseTrunk = 'Close boot',
         },
+        -- Looking into an open boot or bonnet, only these options are shown, in this order: names of options from any
+        -- script, * at the end for all that start so ('trunk' and 'bonnet' open and close the lid). nil = everything.
+        OpenLid = nil, -- e.g. { 'trunk', 'bonnet', 'storage', 'gear_*' }
     },
 
     -- ESX has no boss flag on jobs: these grade names count as boss in GetJob().isBoss.
