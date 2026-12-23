@@ -51,6 +51,7 @@ local function aimMode() return cfg.Mode ~= 'nearest' end
 local function lookMode() return cfg.Mode ~= 'nearest' and cfg.Mode ~= 'aim' end
 
 local POOLS = { vehicle = 'CVehicle', ped = 'CPed', object = 'CObject' }
+local TYPES = { ped = 1, vehicle = 2, object = 3 }
 -- Scroll up / down: the mouse wheel in every context the game has for it.
 local SCROLL_UP = { 15, 17, 241 }
 local SCROLL_DOWN = { 14, 16, 242 }
@@ -463,8 +464,21 @@ local function scan(ped)
         end
     end
 
+    -- Look mode: options for every car or person only show on the one looked at (offer), so the others need no work.
+    local looking = lookMode()
     for kind, list in pairs(pools) do
-        for _, entity in ipairs(GetGamePool(POOLS[kind])) do
+        local onlyLooked = looking
+        for _, reg in ipairs(list) do
+            if not reg.global then onlyLooked = false break end
+        end
+        local entities
+        if onlyLooked then
+            local entity = look.entity
+            entities = entity and DoesEntityExist(entity) and GetEntityType(entity) == TYPES[kind] and { entity } or {}
+        else
+            entities = GetGamePool(POOLS[kind])
+        end
+        for _, entity in ipairs(entities) do
             if entity ~= ped then
                 local center = GetEntityCoords(entity)
                 -- Cull by the entity's centre first; a bone can sit a few metres away from it (vehicles).
@@ -473,7 +487,8 @@ local function scan(ped)
                     local isPlayer = kind == 'ped' and IsPedAPlayer(entity)
                     for _, reg in ipairs(list) do
                         local match
-                        if reg.global == 'player' then match = isPlayer
+                        if reg.global and looking and not isLookedAt(entity) then match = false
+                        elseif reg.global == 'player' then match = isPlayer
                         elseif reg.global == 'ped' then match = not isPlayer
                         elseif reg.global then match = true
                         else match = reg.models[model] == kind end

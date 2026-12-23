@@ -45,8 +45,8 @@ end
 
 -- The job is asked for many times a second (every interaction with `jobs` or a canInteract that looks at it), and
 -- reading the player data copies all of it out of the framework: about a millisecond each time. So the job is kept
--- for a moment, and the framework's events drop it as soon as it changes.
-local JOB_KEPT_MS = 1000
+-- for a while, and the framework's events drop it as soon as it changes.
+local JOB_KEPT_MS = 10000
 local job, jobRead
 
 local function dropJob() jobRead = nil end
