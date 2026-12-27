@@ -2,105 +2,223 @@
   position: fixed;
   top: 2.5%;
   right: 1.5%;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
+  width: 348px;
   max-width: 80vw;
   pointer-events: none;
 }
 
+.notification-slot {
+  margin-bottom: 6px;
+  transition:
+    height 260ms 200ms var(--ease-out),
+    margin-bottom 260ms 200ms var(--ease-out);
+}
+
 .notification {
   --tone: var(--accent);
-  --tone-fill: var(--accent-fill);
-  --tone-border: var(--accent-border);
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 200px;
-  max-width: 320px;
-  padding: 8px 14px 8px 8px;
-  background: rgba(24, 24, 27, 0.96);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-float);
-  animation: notification-in 220ms ease-out both;
+  min-height: 58px;
+  overflow: hidden;
+  background: var(--plate);
+  border-radius: var(--radius-plate);
+  color: var(--fg);
+  font-family: var(--font-hud);
+  animation: notification-in 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .notification-success {
   --tone: var(--success);
-  --tone-fill: var(--success-fill);
-  --tone-border: var(--success-border);
 }
 
 .notification-warn {
   --tone: var(--warn);
-  --tone-fill: var(--warn-fill);
-  --tone-border: var(--warn-border);
 }
 
 .notification-danger {
-  --tone: var(--danger);
-  --tone-fill: var(--danger-fill);
-  --tone-border: var(--danger-border);
+  --tone: var(--plate-danger);
 }
 
+/* One solid piece from outside the screen: fast in, soft stop. */
 @keyframes notification-in {
   from {
-    opacity: 0;
-    transform: translateX(14px);
+    transform: translateX(calc(100% + 3vw));
   }
 }
 
 .notification-leaving {
-  animation: notification-out 150ms ease-in both;
+  animation: notification-out 260ms cubic-bezier(0.6, 0, 0.9, 0.4) both;
 }
 
 @keyframes notification-out {
   to {
-    opacity: 0;
-    transform: translateX(10px);
+    transform: translateX(calc(100% + 3vw));
+  }
+}
+
+/* The ring of the hud's health and hunger: here it is the time that is left. */
+.notification-ring {
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  width: 38px;
+  height: 38px;
+  margin: 10px 13px 10px 11px;
+  color: var(--tone);
+}
+
+.notification-time {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.notification-time circle {
+  fill: none;
+  stroke: var(--plate-key);
+  stroke-width: 3;
+}
+
+.notification-time circle + circle {
+  stroke: var(--tone);
+  stroke-linecap: round;
+  stroke-dasharray: 100 100;
+}
+
+@keyframes notification-time {
+  98% {
+    stroke-opacity: 1;
+  }
+  to {
+    stroke-dashoffset: 100;
+    stroke-opacity: 0;
   }
 }
 
 .notification-icon {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  background: var(--tone-fill);
-  border: 1px solid var(--tone-border);
-  border-radius: var(--radius-md);
-  color: var(--tone);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.notification-icon svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.75;
+}
+
+/* An icon with its own circle (info, circle-check) would be a ring in the ring: only what is inside it, bigger. */
+.notification-icon svg[class*='lucide-circle-'],
+.notification-icon svg.lucide-info {
+  width: 32px;
+  height: 32px;
+  stroke-width: 2;
+}
+
+.notification-icon svg[class*='lucide-circle-'] > circle[r='10'],
+.notification-icon svg.lucide-info > circle[r='10'] {
+  display: none;
 }
 
 .notification-text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+  flex: 1;
   min-width: 0;
-}
-
-.notification-title {
-  color: var(--fg);
-  font-size: 0.75rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  line-height: 1.3;
-  text-transform: uppercase;
-}
-
-.notification-message {
-  color: var(--muted);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  line-height: 1.35;
+  padding: 10px 16px 11px 0;
   overflow-wrap: anywhere;
 }
 
-.notification-message-solo {
+.notification-title,
+.notification-message {
+  display: block;
+}
+
+.notification-title {
+  font-size: 0.96875rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.notification-title.long {
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.notification-message {
+  margin-top: 2px;
+  color: var(--plate-muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.notification-message b {
   color: var(--fg);
   font-weight: 600;
+}
+
+/* It came again: the number in a calm cell of its own that slides open, and rolls up to the next. */
+.notification-count {
+  position: relative;
+  flex: none;
+  align-self: stretch;
+  width: 54px;
+  overflow: hidden;
+  color: var(--tone);
+  animation: notification-count 240ms var(--ease-out);
+}
+
+@keyframes notification-count {
+  from {
+    width: 0;
+  }
+}
+
+.notification-flash {
+  position: absolute;
+  inset: 0;
+  background: var(--tone);
+  opacity: 0.13;
+  animation: notification-flash 500ms ease-out;
+}
+
+@keyframes notification-flash {
+  from {
+    opacity: 0.5;
+  }
+}
+
+.notification-number {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  padding-top: 2px;
+  font-family: var(--font-display);
+  font-size: 1.8125rem;
+  font-weight: 900;
+  line-height: 1;
+  animation: notification-number 260ms var(--ease-out);
+}
+
+.notification-number.old {
+  animation: notification-number-old 260ms var(--ease-out) both;
+}
+
+@keyframes notification-number {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes notification-number-old {
+  to {
+    transform: translateY(-100%);
+  }
 }

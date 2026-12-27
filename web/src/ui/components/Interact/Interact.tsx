@@ -9,19 +9,17 @@ export interface InteractOption {
   icon?: ReactNode
 }
 
-// An interaction menu pinned to a spot in the world (a prop, a door handle): a column of pills beside the spot, the first
-// one level with it. A sand highlight glides to the selected one as the player scrolls, and blinks when `pressed` changes.
-// `x` and `y` are the screen position of the spot as a fraction (0-1); update them every frame from the game.
-// The menu flips to the left near the right edge and upwards near the bottom. Show it without NUI focus.
+// An interaction menu beside a spot in the world (a prop, a door handle): a column of plates, all as long as the longest
+// option. The selected one is taller, on a sand slab that glides to the next one as the player scrolls and gives a little
+// when `pressed` changes. `left` and `top` are where the spot is on the page, in pixels: a dot marks it.
 export function Interact({
   options,
   index,
   keyName,
   showKey = false,
-  x,
-  y,
+  left,
+  top,
   rows = 6,
-  marker = true,
   pressed = 0,
   leaving,
 }: {
@@ -30,11 +28,9 @@ export function Interact({
   keyName: string
   /** the key on the selected option */
   showKey?: boolean
-  x: number
-  y: number
+  left: number
+  top: number
   rows?: number
-  /** false when the game draws its own marker on the spot */
-  marker?: boolean
   /** count up on every use of an option: the highlight blinks */
   pressed?: number
   leaving?: boolean
@@ -45,19 +41,19 @@ export function Interact({
 
   return (
     <div
-      className={cx('interact', x > 0.78 && 'interact-flip', y > 0.78 && 'interact-up', leaving && 'interact-leaving')}
-      style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
+      className={cx('interact', leaving && 'interact-leaving')}
+      style={{ left, top }}
     >
-      {marker && <span className="interact-marker" />}
+      <span className="interact-marker" />
       <ul className="interact-list">
-        <li className="interact-highlight" style={{ transform: `translateY(calc((var(--pill) + var(--gap)) * ${index - start}))` }}>
+        <li className="interact-highlight" style={{ transform: `translateY(calc((var(--row) + var(--gap)) * ${index - start}))` }}>
           <span key={pressed} className={cx(pressed > 0 && 'interact-pressed')} />
         </li>
         {visible.map((option, i) => {
           const active = start + i === index
           return (
             <li key={option.id} className={cx('interact-option', active && 'active')} style={{ animationDelay: `${i * 35}ms` }}>
-              <span className="interact-icon">{option.icon}</span>
+              {option.icon && <span className="interact-icon">{option.icon}</span>}
               <span className="interact-label">{option.label}</span>
               {showKey && active && <Keycap>{keyName}</Keycap>}
             </li>
@@ -68,6 +64,16 @@ export function Interact({
             {index + 1} / {options.length}
           </li>
         )}
+        {/* Never seen: every option at the size it has when selected, so the menu keeps its length while scrolling. */}
+        <li className="interact-sizer" aria-hidden>
+          {options.map((option) => (
+            <div key={option.id} className="interact-option active">
+              {option.icon && <span className="interact-icon" />}
+              <span className="interact-label">{option.label}</span>
+              {showKey && <Keycap>{keyName}</Keycap>}
+            </div>
+          ))}
+        </li>
       </ul>
     </div>
   )

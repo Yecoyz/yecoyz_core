@@ -15,6 +15,8 @@ export interface ControlRow {
   keys: string[]
   label: ReactNode
   dim?: boolean
+  // Sand keys: the one that does the main thing.
+  accent?: boolean
 }
 
 // All keys on one line: [LMB] Select  [N] New. Used by ControlsCard and inside panel footers (OfferBoard).
@@ -24,7 +26,9 @@ export function ControlsRow({ rows, className }: { rows: ControlRow[]; className
       {rows.map((row) => (
         <div key={row.keys.join('+') + String(row.label)} className={cx('hud-control', row.dim && 'dim')}>
           {row.keys.map((key) => (
-            <Keycap key={key}>{key}</Keycap>
+            <Keycap key={key} accent={row.accent}>
+              {key}
+            </Keycap>
           ))}
           <span>{row.label}</span>
         </div>
@@ -34,11 +38,11 @@ export function ControlsRow({ rows, className }: { rows: ControlRow[]; className
 }
 
 // Controls card in the bottom-right corner, all keys on one line. Replaces GTA instructional buttons
-// while a mode is active (editor, placement, minigame). `title` shows a label split off by a hairline.
+// while a mode is active (editor, placement, minigame). `title` goes first, on a slab.
 export function ControlsCard({ rows, title, leaving }: { rows: ControlRow[]; title?: ReactNode; leaving?: boolean }) {
   return (
     <div className={cx('hud-controls', 'animate-fade-up', leaving && 'leaving')}>
-      {title && <span className="label hud-controls-title">{title}</span>}
+      {title && <span className="slab hud-controls-title">{title}</span>}
       <ControlsRow rows={rows} />
     </div>
   )
@@ -66,7 +70,27 @@ export function Prompt({
   )
 }
 
-// Small floating info card (top-left editor panel, radar readout). A compact Panel without the shadow-heavy header.
+// The keys that work while a UI is open, on one dark card at the bottom-centre: [ESC] Leave. Every UI that takes the
+// mouse shows one (AppWindow does it from `keys`). A single key is sand by default.
+// `inline` makes it part of the layout instead of fixed.
+export function KeyBar({ rows, inline, leaving }: { rows: ControlRow[]; inline?: boolean; leaving?: boolean }) {
+  return (
+    <div className={cx('hud-keybar', inline && 'hud-keybar-inline', leaving && 'leaving')}>
+      {rows.map((row) => (
+        <div key={row.keys.join('+') + String(row.label)} className={cx('hud-control', row.dim && 'dim')}>
+          {row.keys.map((key) => (
+            <Keycap key={key} accent={row.accent ?? rows.length === 1}>
+              {key}
+            </Keycap>
+          ))}
+          <span>{row.label}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// Small floating info card (top-left editor panel, radar readout). A plate, no shadow.
 export function HudCard({
   title,
   meta,
@@ -81,8 +105,8 @@ export function HudCard({
   return (
     <div className={cx('hud-card', className)}>
       <div className="hud-card-head">
-        <span className="label">{title}</span>
-        {meta && <span className="label num hud-card-meta">{meta}</span>}
+        <span className="hud-card-title">{title}</span>
+        {meta && <span className="num hud-card-meta">{meta}</span>}
       </div>
       {children}
     </div>

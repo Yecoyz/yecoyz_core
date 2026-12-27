@@ -38,9 +38,10 @@ local regs = {}          -- id -> registration
 local disabled = false
 local nextId, nextUid = 0, 0
 local current            -- the spot being shown
-local shown              -- what the page has been sent: { key, sig, index, x, y }
+local shown              -- what is on screen: { ox, pin, sig, index }
 local selectedUid        -- the selected option, kept across rescans
-local nextScan, lastScan, lastUse, targetSeq = 0, 0, 0, 0
+local nextScan, nextJudge, lastUse = 0, 0, 0
+local changed = false    -- a registration came or went since the last scan
 local spots = {}         -- aim and look mode: every spot near you, by key
 local look = {}          -- look mode: what the crosshair is on: { entity, coords }
 
@@ -52,10 +53,11 @@ local function lookMode() return cfg.Mode ~= 'nearest' and cfg.Mode ~= 'aim' end
 
 local POOLS = { vehicle = 'CVehicle', ped = 'CPed', object = 'CObject' }
 local TYPES = { ped = 1, vehicle = 2, object = 3 }
--- Scroll up / down: the mouse wheel in every context the game has for it.
-local SCROLL_UP = { 15, 17, 241 }
-local SCROLL_DOWN = { 14, 16, 242 }
-local SCROLL_BLOCK = { 14, 15, 16, 17, 81, 82, 99, 100, 241, 242, 261, 262 }
+-- The mouse wheel, and what the game would do with it on foot and in a vehicle.
+local SCROLL_UP, SCROLL_DOWN = 15, 14
+local SCROLL_BLOCK = { 14, 15, 16, 17, 261, 262 }
+local SCROLL_BLOCK_VEHICLE = { 81, 82, 99, 100 }
+local inVehicle = false -- at the last judgement
 
 ---------------------------------------------------------------------------------------------------------------------
 -- Registrations
@@ -142,16 +144,16 @@ function C.AddInteraction(data)
         nextId = nextId + 1
         id = ('%s:%d'):format(owner, nextId)
     end
-    regs[id] = reg
+    regs[id], changed = reg, true
     return id
 end
 
 function C.RemoveInteraction(id)
-    regs[id] = nil
+    regs[id], changed = nil, true
 end
 
 function C.SetInteractionsDisabled(state)
-    disabled = state == true
+    disabled, nextJudge = state == true, 0
 end
 
 -- The menu on screen right now: nil, or { index, options = { { name, label }, ... } }.
@@ -166,7 +168,7 @@ end
 
 AddEventHandler('onResourceStop', function(resource)
     for id, reg in pairs(regs) do
-        if reg.owner == resource then regs[id] = nil end
+        if reg.owner == resource then regs[id], changed = nil, true end
     end
 end)
 
@@ -287,15 +289,22 @@ end
 
 -- The same, but an open door counts even where the view goes past or through it (client/doors.lua). Also returns the bone
 -- of the door that is looked at then.
-local nearVehicles, nearVehiclesAt = {}, -1000
+local nearVehicles, nearVehiclesAt = {}, -1000 -- only those with something open
+
+local function hasOpenDoor(vehicle)
+    for door = 0, 5 do
+        if GetVehicleDoorAngleRatio(vehicle, door) > 0.05 then return true end
+    end
+    return false
+end
 
 local function lookAtDoors(ped)
     local entity, at = lookAt(ped)
     local eye, from, now = GetFinalRenderedCamCoord(), GetEntityCoords(ped), GetGameTimer()
-    if now - nearVehiclesAt > 500 then
+    if now - nearVehiclesAt > 500 or now - lastUse < 1500 then -- after a press at once: it may have opened a door
         nearVehicles, nearVehiclesAt = {}, now
         for _, vehicle in ipairs(GetGamePool('CVehicle')) do
-            if #(GetEntityCoords(vehicle) - from) <= 7.0 then nearVehicles[#nearVehicles + 1] = vehicle end
+            if #(GetEntityCoords(vehicle) - from) <= 7.0 and hasOpenDoor(vehicle) then nearVehicles[#nearVehicles + 1] = vehicle end
         end
     end
     if #nearVehicles == 0 or IsPedInAnyVehicle(ped, false) then return entity, at end
@@ -307,6 +316,11 @@ end
 
 local function isLookedAt(entity)
     return entity ~= nil and look.entity == entity and look.coords ~= nil
+end
+
+-- On the crosshair: the thing itself is looked at.
+local function onCrosshair(spot)
+    return spot.body and look.coords ~= nil and isLookedAt(spot.entity)
 end
 
 local function optionAvailable(opt, entity, dist, coords, inVehicle)
@@ -545,18 +559,20 @@ end
 ---------------------------------------------------------------------------------------------------------------------
 -- Showing it
 ---------------------------------------------------------------------------------------------------------------------
+-- What to show is worked out JUDGE_MS apart (judge). Every frame only draws it where it is in the world and reads the keys.
+--
 -- Config.Interact.UI = 'ox_lib' shows the selected option as ox_lib's text UI instead of the menu on the spot. It has
 -- nothing to pin to the world, so it shows whenever a spot is in range.
+local JUDGE_MS = 50
+
 local function oxLib()
     return cfg.UI == 'ox_lib' and Core.IsRunning('ox_lib')
 end
 
 local function hide()
-    if shown then
-        local ox = shown.ox
-        shown = nil
-        if ox then exports.ox_lib:hideTextUI() else Core.SendUI('interact:hide') end
-    end
+    if not shown then return end
+    if shown.ox then exports.ox_lib:hideTextUI() else Core.Menu.Close() end
+    shown = nil
 end
 
 local function keyLabel()
@@ -567,34 +583,115 @@ local function keyLabel()
 end
 
 local function selectedIndex()
-    if current then
-        for i, entry in ipairs(current.options) do
-            if entry.opt.uid == selectedUid then return i end
-        end
+    for i, entry in ipairs(current.options) do
+        if entry.opt.uid == selectedUid then return i end
     end
     return 1
 end
 
+local function signature(spot)
+    if not spot.sig then
+        local uids = {}
+        for i, entry in ipairs(spot.options) do uids[i] = entry.opt.uid .. entry.label end
+        spot.sig = table.concat(uids, ',')
+    end
+    return spot.sig
+end
+
+-- The middle of a small prop, whose own point is usually where it stands on the ground. nil for anything bigger.
+local SMALL = 1.6
+local middles = {} -- [model] = the middle, or false
+
+local function middleOf(entity)
+    local model = GetEntityModel(entity)
+    local middle = middles[model]
+    if middle == nil then
+        local low, high = GetModelDimensions(model)
+        local size = high - low
+        middle = math.max(size.x, size.y, size.z) <= SMALL and (low + high) * 0.5
+        middles[model] = middle
+    end
+    return middle or nil
+end
+
+-- Where a spot is right now. The second value: it is that very place, not just somewhere on a thing as big as a car.
+local SPINE = 24818
 local function spotPosition(spot)
     local entity = spot.entity
-    if not entity then return spot.pos end
+    if not entity then return spot.pos, true end
     if not DoesEntityExist(entity) then return nil end
-    if spot.body and isLookedAt(entity) then return look.coords end
-    if spot.bone then return GetWorldPositionOfEntityBone(entity, spot.bone) end
-    if spot.offset then return GetOffsetFromEntityInWorldCoords(entity, spot.offset.x, spot.offset.y, spot.offset.z) end
-    return GetEntityCoords(entity)
+    if spot.bone then return GetWorldPositionOfEntityBone(entity, spot.bone), true end
+    if spot.offset then return GetOffsetFromEntityInWorldCoords(entity, spot.offset.x, spot.offset.y, spot.offset.z), true end
+    local kind = GetEntityType(entity)
+    if kind == 1 and GetPedBoneIndex(entity, SPINE) ~= -1 then return GetPedBoneCoords(entity, SPINE, 0.0, 0.0, 0.0), true end
+    local middle = kind == 3 and middleOf(entity)
+    if middle then return GetOffsetFromEntityInWorldCoords(entity, middle.x, middle.y, middle.z), true end
+    return GetEntityCoords(entity), false
 end
 
-local function anchorPosition()
-    return spotPosition(current)
+-- How far from the crosshair a point in the world is, as a share of the screen height. nil: not on the screen.
+local function fromCrosshair(at)
+    local onScreen, x, y = GetScreenCoordFromWorldCoord(at.x, at.y, at.z)
+    if not onScreen then return nil end
+    local dx, dy = (x - 0.5) * Core.Menu.Aspect(), y - 0.5
+    return math.sqrt(dx * dx + dy * dy)
 end
 
-local function signature()
-    local uids = {}
-    for i, entry in ipairs(current.options) do uids[i] = entry.opt.uid .. entry.label end
-    return table.concat(uids, ',')
+---------------------------------------------------------------------------------------------------------------------
+-- The pin: the point in the world the open menu stands on
+---------------------------------------------------------------------------------------------------------------------
+-- A handle, a person or a small prop has a place of its own. On a car or a wall it is the point that was looked at when the
+-- menu opened. It stays there until the view has left it behind, then the menu opens again where you look.
+local LEASH, OWN_LEASH = 0.24, 0.36 -- how far from the crosshair that is, as a share of the screen height
+local TURNING = 50.0                -- degrees a second: the view is on its way somewhere, so nothing is pinned to it yet
+local pin                           -- { key, coords } on the map, { key, entity, offset } on a thing, { key, own } on the spot
+
+local function pinPosition()
+    if pin.own then return (spotPosition(current)) end
+    if not pin.entity then return pin.coords end
+    if not DoesEntityExist(pin.entity) then return nil end
+    return GetOffsetFromEntityInWorldCoords(pin.entity, pin.offset.x, pin.offset.y, pin.offset.z)
 end
 
+-- Is the current spot open because of what is looked at? Then it can be pinned to that point.
+local function heldByLook()
+    if not look.coords then return false end
+    return onCrosshair(current) or isLookedAt(current.entity)
+end
+
+local function placePin()
+    local held = heldByLook()
+    local same = pin and pin.key == current.key and pin.lid == current.lid
+    if same then
+        local at = pinPosition()
+        local off = at and fromCrosshair(at)
+        if off and (not held or off <= (pin.own and OWN_LEASH or LEASH)) then return end
+        if off and look.turn > TURNING and off < 0.45 then return end
+    end
+    local at, own = spotPosition(current)
+    local off = own and at and fromCrosshair(at)
+    if not held or (off and off <= OWN_LEASH) then
+        if same and pin.own then return end
+        pin = { own = true }
+    else
+        if look.turn > TURNING then
+            if not same then pin = nil end
+            return
+        end
+        local point = look.coords
+        pin = {}
+        if current.entity then
+            pin.entity, pin.offset = current.entity, GetOffsetFromEntityGivenWorldCoords(current.entity, point.x, point.y, point.z)
+        else
+            pin.coords = point
+        end
+    end
+    pin.key, pin.lid = current.key, current.lid
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- Using it
+---------------------------------------------------------------------------------------------------------------------
 local function use(entry)
     local opt, reg = entry.opt, entry.reg
     local entity = current.entity
@@ -625,102 +722,75 @@ local function use(entry)
     end)
 end
 
-local function pressed(controls)
-    for _, control in ipairs(controls) do
-        if IsDisabledControlJustPressed(0, control) then return true end
-    end
-    return false
-end
+-- Brings what is on screen up to date with the current spot.
+local function sync(index)
+    local ox, sig = oxLib(), signature(current)
+    if shown and shown.ox ~= ox then hide() end
+    if shown and shown.pin == pin and shown.sig == sig and shown.index == index then return end
 
--- Runs every frame while a spot is in range.
-local function frame()
-    local pos = anchorPosition()
-    if not pos then current = nil return end
-
-    local ox = oxLib()
-    local x, y
-    if not ox then
-        local onScreen
-        onScreen, x, y = GetScreenCoordFromWorldCoord(pos.x, pos.y, pos.z)
-        local atDoor = look.door ~= nil and current.areaBone == look.door and isLookedAt(current.entity)
-        if not onScreen and not atDoor then hide() return end
-        -- The handle of an open door can be behind the camera or far to the side: the menu is where you look then.
-        if atDoor and (not onScreen or math.abs(x - 0.5) > 0.2 or math.abs(y - 0.5) > 0.25) then x, y = 0.5, 0.5 end
-        if current.body and isLookedAt(current.entity) then x, y = 0.5, 0.5 end -- on the crosshair, perfectly still
-    end
-
-    local count = #current.options
-    local index = selectedIndex()
-
-    -- The keys are only taken from the game while the menu is on screen.
-    DisableControlAction(0, cfg.Key or 38, true)
-    if count > 1 then
-        for _, control in ipairs(SCROLL_BLOCK) do DisableControlAction(0, control, true) end
-        HudWeaponWheelIgnoreSelection()
-        if pressed(SCROLL_UP) then index = index == 1 and count or index - 1
-        elseif pressed(SCROLL_DOWN) then index = index == count and 1 or index + 1 end
-        selectedUid = current.options[index].opt.uid
-    end
-
-    local sig = signature()
-    if not shown or shown.ox ~= ox or shown.key ~= current.key or shown.sig ~= sig or shown.index ~= index then
-        if shown and shown.ox ~= ox then hide() end
-        if not shown or shown.key ~= current.key then targetSeq = targetSeq + 1 end
-        if ox then
-            local entry = current.options[index]
-            local text = ('**[%s]** %s'):format(keyLabel(), entry.label)
-            -- Two spaces and a line break: a new line in markdown.
-            if count > 1 then text = ('%s  \n%s %d / %d'):format(text, cfg.ScrollLabel or 'Scroll', index, count) end
-            exports.ox_lib:showTextUI(text, { position = cfg.OxPosition or 'right-center', icon = entry.opt.icon })
-            shown = { ox = true, key = current.key, sig = sig, index = index }
-            goto pressedKey
-        end
+    if ox then
+        local entry = current.options[index]
+        local text = ('**[%s]** %s'):format(keyLabel(), entry.label)
+        -- Two spaces and a line break: a new line in markdown.
+        if #current.options > 1 then text = ('%s  \n%s %d / %d'):format(text, cfg.ScrollLabel or 'Scroll', index, #current.options) end
+        exports.ox_lib:showTextUI(text, { position = cfg.OxPosition or 'right-center', icon = entry.opt.icon })
+    elseif shown and shown.pin == pin and shown.sig == sig then
+        Core.Menu.Select(index)
+    else
         local options = {}
         for i, entry in ipairs(current.options) do
             options[i] = { id = entry.opt.uid, label = entry.label, icon = entry.opt.icon }
         end
-        Core.SendUI('interact:show', {
-            target = targetSeq,
-            options = options,
-            index = index,
-            key = keyLabel(),
-            showKey = cfg.ShowKey == true,
-            scrollLabel = cfg.ScrollLabel,
-            x = x,
-            y = y,
-            marker = not aimMode(), -- aim mode draws its own dot on the spot
-        })
-        shown = { ox = false, key = current.key, sig = sig, index = index, x = x, y = y }
-    elseif not ox and math.abs(x - shown.x) + math.abs(y - shown.y) > 0.0008 then
-        Core.SendUI('interact:move', { x = x, y = y })
-        shown.x, shown.y = x, y
+        local data = { options = options, index = index, key = keyLabel(), showKey = cfg.ShowKey == true }
+        if shown and shown.pin == pin then Core.Menu.Change(data) else Core.Menu.Open(data) end
     end
+    shown = { ox = ox, pin = pin, sig = sig, index = index }
+end
 
-    ::pressedKey::
+-- Every frame while a menu is open: scrolling and the interact key, which are only taken from the game then.
+local function readKeys()
+    local count = #current.options
+    local index = shown.index
+    DisableControlAction(0, cfg.Key or 38, true)
+    if count > 1 then
+        for i = 1, #SCROLL_BLOCK do DisableControlAction(0, SCROLL_BLOCK[i], true) end
+        if inVehicle then
+            for i = 1, #SCROLL_BLOCK_VEHICLE do DisableControlAction(0, SCROLL_BLOCK_VEHICLE[i], true) end
+        end
+        HudWeaponWheelIgnoreSelection()
+        if IsDisabledControlJustPressed(0, SCROLL_UP) then index = index == 1 and count or index - 1
+        elseif IsDisabledControlJustPressed(0, SCROLL_DOWN) then index = index == count and 1 or index + 1 end
+        if index ~= shown.index then
+            selectedUid = current.options[index].opt.uid
+            sync(index)
+        end
+    end
     if IsDisabledControlJustPressed(0, cfg.Key or 38) then
         local now = GetGameTimer()
         if now - lastUse > 300 then
             lastUse = now
-            if not ox then Core.SendUI('interact:press') end
+            if not shown.ox then Core.Menu.Press() end
             use(current.options[index])
-            nextScan = 0 -- options may have changed
+            nextScan, nextJudge = 0, 0 -- options may have changed
         end
     end
 end
 
 local function setCurrent(spot)
-    if spot ~= current then
-        -- Same spot as before: take the new data but keep the selection. A lid that opened or shut makes it a new menu.
-        if not (current and spot and spot.key == current.key and spot.lid == current.lid) then selectedUid = nil end
-        if not spot then hide() end
-    end
+    -- Same spot as before: take the new data but keep the selection. A lid that opened or shut makes it a new menu.
+    if spot ~= current and not (current and spot and spot.key == current.key and spot.lid == current.lid) then selectedUid = nil end
     current = spot
+    if not spot then pin = nil end
 end
 
 ---------------------------------------------------------------------------------------------------------------------
--- Aim mode: dots on the spots, a crosshair dot in reach, the menu on the spot the crosshair is on
+-- Dots on the spots, and one on the crosshair while something is in reach and no menu is open (the menu has its own)
 ---------------------------------------------------------------------------------------------------------------------
 local dotLoaded = false
+local dots = {}      -- by spot key, since the spots are made anew all the time: they grow and fade instead of jumping
+local judged = 0     -- counts judgements: a dot not wanted by the last one fades away
+local cross = { size = 9.0, alpha = 0.0, wanted = 0.0 }
+local MAX_DOTS = 24  -- the game places 32 things a frame at most, and other scripts want some
 
 local function loadDot()
     if not dotLoaded then
@@ -730,12 +800,51 @@ local function loadDot()
     end
 end
 
--- `size` in pixels at 1080p.
-local function drawDot(x, y, size, alpha, aspect)
-    local h = size / 1080.0
-    DrawSprite(DOT_TXD, DOT, x, y, h / aspect, h, 0.0, 232, 217, 176, alpha) -- the theme's sand
+-- `size` in pixels at 1080p. `at` is only read again every frame when the spot moves.
+local function wantDot(key, spot, at, size, alpha)
+    local dot = dots[key]
+    if not dot then
+        dot = { size = size * 0.4, alpha = 0.0 }
+        dots[key] = dot
+    end
+    dot.moving = dot.at ~= nil and #(dot.at - at) > 0.002
+    dot.spot, dot.at, dot.wantedSize, dot.wanted, dot.judged = spot, at, size, alpha, judged
 end
 
+local function drawDot(size, alpha, x, y, aspect)
+    local h = size / 1080.0
+    DrawSprite(DOT_TXD, DOT, x, y, h / aspect, h, 0.0, 232, 217, 176, math.floor(alpha)) -- the theme's sand
+end
+
+local function drawDots()
+    local aspect, step = Core.Menu.Aspect(), math.min(1.0, GetFrameTime() * 14.0)
+    local drawn = 0
+    for key, dot in pairs(dots) do
+        local wanted = dot.judged == judged and dot.wanted or 0.0
+        dot.alpha = dot.alpha + (wanted - dot.alpha) * (wanted > 0.0 and step or math.min(1.0, step * 2.0))
+        dot.size = dot.size + (dot.wantedSize - dot.size) * step
+        if dot.alpha < 4.0 and wanted == 0.0 then
+            dots[key] = nil
+        elseif drawn < MAX_DOTS then
+            drawn = drawn + 1
+            if dot.moving and wanted > 0.0 then dot.at = spotPosition(dot.spot) or dot.at end
+            SetDrawOrigin(dot.at.x, dot.at.y, dot.at.z, 0)
+            drawDot(dot.size, dot.alpha, 0.0, 0.0, aspect)
+        end
+    end
+    return drawn > 0, aspect, step
+end
+
+local function drawCrosshair(aspect, step)
+    cross.alpha = cross.alpha + (cross.wanted - cross.alpha) * step
+    if cross.alpha < 4.0 then return cross.wanted > 0.0 end
+    drawDot(cross.size, cross.alpha, 0.5, 0.5, aspect)
+    return true
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- Which spot is open
+---------------------------------------------------------------------------------------------------------------------
 -- 'look': the part or spot closest to the crosshair wins, and the thing itself when no part of it is.
 local PART_RADIUS, ON_SPOT, LOOSE_RADIUS = 0.8, 0.55, 1.5
 
@@ -756,60 +865,26 @@ local function onNearSide(spot, pos)
     return at.x * eye.x > 0.0
 end
 
--- Dots grow and fade towards what they should be instead of jumping. By spot key, since the spots are made anew all the time.
-local dotState = {}
-
-local function easeDot(key, x, y, size, alpha, aspect)
-    local dot = dotState[key]
-    if not dot then
-        dot = { size = size * 0.4, alpha = 0.0 }
-        dotState[key] = dot
-    end
-    local step = math.min(1.0, GetFrameTime() * 14.0)
-    dot.size = dot.size + (size - dot.size) * step
-    dot.alpha = dot.alpha + (alpha - dot.alpha) * step
-    dot.drawn = GetGameTimer()
-    drawDot(x, y, dot.size, math.floor(dot.alpha), aspect)
-end
-
-local function forgetDots()
-    local now = GetGameTimer()
-    for key, dot in pairs(dotState) do
-        if now - dot.drawn > 150 then dotState[key] = nil end
-    end
-end
-
-local function lookFrame()
-    local aspect = GetAspectRatio(false)
+local function pickLook()
     local eye = GetFinalRenderedCamCoord()
     local solid = look.entity and GetEntityType(look.entity) ~= 3 -- a car or a person hides what is behind it
     local best, bestAt, body, loose, looseAt
     local inReach = false
 
-    -- How far from the crosshair a point in the world is, as a share of the screen height.
-    local function fromCrosshair(at)
-        local onScreen, x, y = GetScreenCoordFromWorldCoord(at.x, at.y, at.z)
-        if not onScreen then return nil end
-        local dx, dy = (x - 0.5) * aspect, y - 0.5
-        return math.sqrt(dx * dx + dy * dy), x, y
-    end
-
     for key, spot in pairs(spots) do
-        spot.visible = false
         local pos = spotPosition(spot)
         local looked = isLookedAt(spot.entity)
-        if pos and spot.body and looked then
+        if pos and onCrosshair(spot) then
             if #spot.options > 0 then body, inReach = spot, true end
         elseif pos and looked and look.door and spot.areaBone == look.door and #spot.options > 0 then
             -- An open door or its doorway is looked at: it wins, wherever its handle is.
-            local distance, x, y = fromCrosshair(pos)
-            spot.visible, spot.x, spot.y = distance ~= nil, x, y
+            if fromCrosshair(pos) then spot.dot = pos end
             best, bestAt, inReach = spot, -1.0, true
         elseif pos and onNearSide(spot, pos) then
-            local distance, x, y = fromCrosshair(pos)
+            local distance = fromCrosshair(pos)
             local hidden = solid and not looked and #(pos - eye) > #(look.coords - eye) + 0.5
             if distance and not hidden then
-                spot.visible, spot.x, spot.y = true, x, y
+                spot.dot = pos
                 local usable = #spot.options > 0
                 inReach = inReach or usable
                 local hold = current and current.key == key and 1.15 or 1.0 -- the open one lets go a little later
@@ -837,103 +912,139 @@ local function lookFrame()
     else
         best = body or loose
     end
-    setCurrent(best)
-
-    loadDot()
-    for _, spot in pairs(spots) do
-        if spot.visible then
-            if spot == best then easeDot(spot.key, spot.x, spot.y, 16.0, 255, aspect)
-            elseif #spot.options > 0 then easeDot(spot.key, spot.x, spot.y, 11.0, 190, aspect)
-            else easeDot(spot.key, spot.x, spot.y, 9.0, 120, aspect) end
-        end
-    end
-    if best and best == body then easeDot('crosshair', 0.5, 0.5, 16.0, 255, aspect)
-    elseif inReach then easeDot('crosshair', 0.5, 0.5, 9.0, 200, aspect) end
-    forgetDots()
+    return best, inReach
 end
 
--- 'aim', every frame while any spot is near: picks the spot under the crosshair and draws the dots.
-local function aimFrame()
-    local aspect = GetAspectRatio(false)
+-- 'aim': only the crosshair on a dot opens a menu.
+local function pickAim()
     local best, bestDistance
     local inReach = false
     for key, spot in pairs(spots) do
-        spot.visible = false
         local pos = spotPosition(spot)
-        if pos then
-            local onScreen, x, y = GetScreenCoordFromWorldCoord(pos.x, pos.y, pos.z)
-            if onScreen then
-                spot.visible, spot.x, spot.y = true, x, y
-                if #spot.options > 0 then
-                    inReach = true
-                    local dx, dy = (x - 0.5) * aspect, y - 0.5
-                    local distance = math.sqrt(dx * dx + dy * dy)
-                    -- The spot already open lets go a little later, so it does not flicker on the edge.
-                    local limit = (cfg.AimRadius or 0.06) * (current and current.key == key and 1.5 or 1.0)
-                    if distance <= limit and (not bestDistance or distance < bestDistance) then
-                        best, bestDistance = spot, distance
-                    end
-                end
+        local distance = pos and fromCrosshair(pos)
+        if distance then
+            spot.dot = pos
+            if #spot.options > 0 then
+                inReach = true
+                -- The spot already open lets go a little later, so it does not flicker on the edge.
+                local limit = (cfg.AimRadius or 0.06) * (current and current.key == key and 1.5 or 1.0)
+                if distance <= limit and (not bestDistance or distance < bestDistance) then best, bestDistance = spot, distance end
             end
         end
     end
-    setCurrent(best)
+    return best, inReach
+end
 
-    loadDot()
-    for _, spot in pairs(spots) do
-        if spot.visible then
-            if spot == best then
-                drawDot(spot.x, spot.y, 18.0, 255, aspect)
-            elseif #spot.options > 0 then
-                drawDot(spot.x, spot.y, 13.0, 235, aspect)
-            else
-                drawDot(spot.x, spot.y, 10.0, 170, aspect)
+local still = {} -- how things were at the last scan
+
+-- Nothing to judge again: the view has not moved since last time. Things around may have, so not for longer than REST_MS.
+local REST_MS = 200
+local rest = { at = 0 }
+
+local function isAtRest(now)
+    local cam, forward = GetFinalRenderedCamCoord(), cameraForward()
+    if rest.cam and now - rest.at < REST_MS and now - lastUse > 1500 and not changed
+        and #(cam - rest.cam) < 0.02 and #(forward - rest.forward) < 0.004 then return true end
+    rest.at, rest.cam, rest.forward = now, cam, forward
+    return false
+end
+
+-- Is a new scan needed? Every ScanInterval, and half as often while neither the player nor the view has moved.
+local function scanDue(ped, now)
+    if now >= nextScan + (cfg.ScanInterval or 200) then return true end
+    if now < nextScan then return false end
+    if changed or now - lastUse < 1500 or look.entity ~= still.entity or look.door ~= still.door then return true end
+    if #(GetEntityCoords(ped) - still.from) > 0.15 then return true end
+    if (look.coords == nil) ~= (still.coords == nil) then return true end
+    return look.coords ~= nil and #(look.coords - still.coords) > 0.15
+end
+
+-- What is looked at, which spots there are, which one is open and where its menu stands.
+local function judge(ped, now)
+    judged = judged + 1
+    inVehicle = IsPedInAnyVehicle(ped, false)
+    if lookMode() then
+        local before = look.entity
+        look.entity, look.coords, look.door = lookAtDoors(ped)
+        local forward = cameraForward()
+        local seconds = math.max(0.02, (now - (look.at or now)) / 1000)
+        look.turn = look.forward and math.deg(#(forward - look.forward)) / seconds or 0.0
+        look.forward, look.at = forward, now
+        -- Something new under the crosshair: its options are looked up at once.
+        if look.entity ~= before and look.entity then nextScan = 0 end
+    end
+
+    local nearest
+    if scanDue(ped, now) then
+        nextScan, changed = now + (cfg.ScanInterval or 200), false
+        still.from, still.entity, still.door, still.coords = GetEntityCoords(ped), look.entity, look.door, look.coords
+        spots, nearest = scan(ped)
+        if not aimMode() then setCurrent(nearest) end
+    end
+
+    cross.wanted = 0.0
+    if aimMode() then
+        for _, spot in pairs(spots) do spot.dot = nil end
+        local best, inReach
+        if lookMode() then best, inReach = pickLook() else best, inReach = pickAim() end
+        setCurrent(best)
+        if inReach and not best then cross.wanted, cross.size = 200.0, 8.0 end
+    end
+
+    if current and not oxLib() then
+        if spotPosition(current) then placePin() else setCurrent(nil) end
+        -- Off the screen: nothing is open, so the keys stay the game's.
+        local at = pin and pinPosition()
+        if at and not fromCrosshair(at) then setCurrent(nil) end
+    end
+
+    if aimMode() then
+        for key, spot in pairs(spots) do
+            if spot.dot and spot ~= current then
+                local usable = #spot.options > 0
+                wantDot(key, spot, spot.dot, usable and 11.0 or 9.0, usable and 190.0 or 120.0)
             end
         end
     end
-    if inReach then drawDot(0.5, 0.5, 8.0, best and 255 or 210, aspect) end
+
+    if current and (pin or oxLib()) then sync(selectedIndex()) else hide() end
 end
 
 CreateThread(function()
     if cfg.Enabled == false then return end
-    local interval = cfg.ScanInterval or 200
+    loadDot()
+    if not oxLib() then Core.Menu.Create() end
+    local alone = 0 -- ms until the next look when nothing was near
 
     while true do
-        local sleep = interval
-        local ped = not disabled and next(regs) and playerState()
-        if ped then
-            local now = GetGameTimer()
-            if lookMode() then
-                local before = look.entity
-                look.entity, look.coords, look.door = lookAtDoors(ped)
-                -- Something new under the crosshair: its options are looked up at once, at most every 50 ms.
-                if look.entity ~= before and look.entity then nextScan = math.min(nextScan, lastScan + 50) end
-                if look.entity then sleep = 50 end
+        local now = GetGameTimer()
+        if now >= nextJudge then
+            local ped = not disabled and next(regs) and playerState()
+            if ped then
+                if not isAtRest(now) then judge(ped, now) end
+                alone = (look.entity or next(spots)) and JUDGE_MS or (cfg.ScanInterval or 200)
+            else
+                spots, look, judged, cross.wanted, rest.cam = {}, {}, judged + 1, 0.0, nil
+                setCurrent(nil)
+                hide()
+                alone = cfg.ScanInterval or 200
             end
-            if now >= nextScan then
-                lastScan = now
-                nextScan = now + interval
-                local all, best = scan(ped)
-                if aimMode() then
-                    spots = all
-                    local spot = current and all[current.key]
-                    setCurrent(spot and #spot.options > 0 and spot or nil)
-                else
-                    setCurrent(best)
-                end
-            end
-            if aimMode() and next(spots) then
-                if lookMode() then lookFrame() else aimFrame() end
-                sleep = 0
-            end
-            if current then
-                frame()
-                if current then sleep = 0 end
-            end
-        else
-            spots, look = {}, {}
-            setCurrent(nil)
+            nextJudge = now + alone
         end
-        Wait(sleep)
+
+        local pinned
+        if current and pin and shown and not shown.ox then
+            pinned = pinPosition()
+            if not pinned then setCurrent(nil) hide() end -- it was deleted
+        end
+        local dotted, aspect, step = drawDots()
+        local busy = Core.Menu.Draw(pinned)
+        if dotted or busy then ClearDrawOrigin() end
+        if drawCrosshair(aspect, step) or dotted or busy then alone = 0 end
+        if current and shown then
+            readKeys()
+            alone = 0
+        end
+        Wait(alone == 0 and 0 or math.max(0, nextJudge - GetGameTimer()))
     end
 end)

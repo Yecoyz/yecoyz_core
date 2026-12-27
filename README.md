@@ -244,9 +244,10 @@ personnummer, reason)` and `:identityExposed (identifier, personnummer, realPers
 
 ## Notifications
 
-`Core.Notify(message, type, duration, title, icon)` shows a small notification in the top-right corner: an icon tile
-coloured for the type (`info`, `success`, `error`, `warning`), an optional title and the message. Every type has its own
-icon; `icon` takes any [lucide](https://lucide.dev/icons) name (`'bell'`) to replace it. From the server it is
+`Core.Notify(message, type, duration, title, icon)` shows a small notification in the top-right corner: a ring coloured
+for the type (`info`, `success`, `error`, `warning`) that shows the time left, an optional title and the message. Without a
+title, the first sentence becomes one. The same message again counts up (×2) instead of filling the screen. Every type has
+its own icon; `icon` takes any [lucide](https://lucide.dev/icons) name (`'bell'`) or a common Font Awesome one to replace it. From the server it is
 `Core.Notify(source, message, type, duration, title, icon)`.
 `Config.Notify = 'yecoyz'` is the default; set `'auto'`, `'ox_lib'`, `'framework'` or `'native'` to use something else.
 
@@ -255,6 +256,10 @@ icon; `icon` takes any [lucide](https://lucide.dev/icons) name (`'bell'`) to rep
 A target system without the target key: look at a car, a person or a prop and its menu opens where you look. Parts with
 a menu of their own, like a door handle, show it on that part while you look near it. Spots on the map show a small dot;
 put the crosshair on it. Scroll the mouse wheel to switch between the options and press `E` to use the selected one.
+
+The menu is a picture in the world (a DUI, `client/menu.lua`), so it stands still when the view turns: on the handle, the
+person or the small prop itself, and on a car or a wall at the point you looked at. Look well past it and it opens again
+there. What to show is worked out at most 20 times a second, less while the view stands still; every frame only draws it.
 
 ```lua
 local id = Core.AddInteraction({
@@ -283,7 +288,7 @@ Per option:
 
 | Field | |
 |---|---|
-| `label` | Required, a text or a `function(entity)` that returns it. `name` identifies the option, `icon` is a [lucide](https://lucide.dev/icons) name |
+| `label` | Required, a text or a `function(entity)` that returns it. `name` identifies the option, `icon` is a [lucide](https://lucide.dev/icons) name; the common Font Awesome names work too |
 | `onSelect(data)` | Called with `{ entity, netId, coords, distance, name, id }` |
 | `event` / `serverEvent` / `command` | Alternatives to `onSelect`. `serverEvent` gets the data without `entity` (use `netId`) |
 | `distance` | Shorter range than the registration |

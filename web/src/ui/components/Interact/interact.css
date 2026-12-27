@@ -1,13 +1,16 @@
-/* The root sits exactly on the spot (left/top); the marker and the pills are placed around it. */
+/* The root sits exactly on the spot (left/top); the options are placed beside it. */
 .interact {
   position: fixed;
   z-index: 5;
   width: 0;
   height: 0;
   pointer-events: none;
-  --pill: 30px;
-  --gap: 3px;
-  --from: -10px; /* the pills slide out from the spot */
+  font-family: var(--font-hud);
+  --row: 32px;
+  --selected: 38px;
+  --move: 180ms var(--ease-out);
+  --gap: 2px;
+  --from: -10px; /* the options slide out from the spot */
   animation: interact-in var(--t-fast) ease-out both;
 }
 
@@ -28,7 +31,7 @@
   }
 }
 
-@keyframes interact-pill {
+@keyframes interact-row {
   from {
     opacity: 0;
     transform: translateX(var(--from)) scale(0.94);
@@ -42,14 +45,13 @@
   35% {
     transform: scale(0.95);
     background: var(--accent-strong);
-    box-shadow: 0 0 0 0 var(--accent-border);
   }
   100% {
     transform: scale(1);
-    box-shadow: 0 0 0 9px transparent;
   }
 }
 
+/* The same dot as the game draws on the other spots (assets/dot.png), a little bigger. */
 .interact-marker {
   position: absolute;
   left: -4px;
@@ -58,14 +60,14 @@
   height: 8px;
   background: var(--accent);
   border-radius: 50%;
-  box-shadow: 0 0 0 4px var(--accent-border);
+  box-shadow: 0 0 0 3px rgba(16, 16, 18, 0.55);
 }
 
-/* The first pill is level with the spot. */
+/* The first option is level with the spot. */
 .interact-list {
   position: absolute;
   left: 24px;
-  top: calc(var(--pill) / -2);
+  top: calc(var(--selected) / -2);
   display: flex;
   flex-direction: column;
   gap: var(--gap);
@@ -74,36 +76,21 @@
   list-style: none;
 }
 
-.interact-flip {
-  --from: 10px;
-}
-
-.interact-flip .interact-list {
-  left: auto;
-  right: 24px;
-}
-
-.interact-up .interact-list {
-  top: auto;
-  bottom: calc(var(--pill) / -2);
-}
-
-/* Behind the selected pill; glides when the selection moves. */
+/* The slab behind the selected option. */
 .interact-highlight {
   position: absolute;
   z-index: 1;
   inset: 0 0 auto;
-  height: var(--pill);
-  transition: transform 180ms var(--ease-out);
+  height: var(--selected);
+  transition: transform var(--move);
 }
 
 .interact-highlight span {
   display: block;
   height: 100%;
   background: var(--accent);
-  border-radius: 999px;
-  box-shadow: 0 2px 12px rgba(232, 217, 176, 0.25);
-  animation: interact-pill 220ms var(--ease-out) both;
+  border-radius: var(--radius-plate);
+  animation: interact-row 220ms var(--ease-out) both;
 }
 
 .interact-highlight .interact-pressed {
@@ -114,48 +101,77 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: var(--pill);
-  padding: 0 14px 0 10px;
-  background: rgba(24, 24, 27, 0.72);
-  border: 1px solid var(--accent-soft);
-  border-radius: 999px;
-  color: var(--fg);
-  font-size: 0.78rem;
+  gap: 10px;
+  height: var(--row);
+  padding: 0 18px 0 12px;
+  background: var(--plate);
+  border-radius: var(--radius-plate);
+  color: var(--plate-muted);
+  font-size: 0.875rem;
   font-weight: 500;
   white-space: nowrap;
-  transition: color var(--t-fast);
-  animation: interact-pill 220ms var(--ease-out) backwards;
+  transition:
+    height var(--move),
+    color var(--t-fast);
+  animation: interact-row 220ms var(--ease-out) backwards;
 }
 
+/* Taller, and dark on the sand. Icon and text start at the same place as in the others, so nothing jumps sideways. */
 .interact-option.active {
   z-index: 2;
+  height: var(--selected);
   background: none;
-  border-color: transparent;
   color: var(--accent-ink);
+  font-size: 0.96875rem;
+  font-weight: 700;
 }
 
 .interact-icon {
   display: flex;
-  flex-shrink: 0;
+  flex: none;
   justify-content: center;
   width: 16px;
-  color: var(--accent);
-  transition: color var(--t-fast);
+  opacity: 0.75;
 }
 
 .interact-option.active .interact-icon {
-  color: inherit;
+  opacity: 1;
 }
 
 .interact-label {
   flex: 1;
-  text-align: center;
+  max-width: 320px; /* the page the menu is drawn on ends there */
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The key, when shown, sits at the end of the slab. */
+.interact-option.active .keycap {
+  height: 24px;
+  min-width: 24px;
+  margin-right: -11px;
+  padding: 0 6px;
+  background: var(--accent-ink);
+  border-radius: var(--radius-plate);
+  color: var(--accent);
+  font-size: 0.6875rem;
+}
+
+.interact-sizer {
+  height: 0;
+  margin-top: calc(var(--gap) * -1);
+  overflow: hidden;
+  visibility: hidden;
 }
 
 .interact-count {
-  align-self: center;
-  color: var(--fg);
-  font-size: 0.7rem;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  align-self: flex-start;
+  padding: 4px 8px;
+  background: var(--plate);
+  border-radius: var(--radius-plate);
+  color: var(--plate-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
 }
+
