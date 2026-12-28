@@ -35,6 +35,7 @@ local C = Core.Client
 local cfg = Config.Interact or {}
 
 local regs = {}          -- id -> registration
+local index              -- the registrations sorted by how they are found (sortRegs); nil: sort them again
 local disabled = false
 local nextId, nextUid = 0, 0
 local current            -- the spot being shown
@@ -144,12 +145,12 @@ function C.AddInteraction(data)
         nextId = nextId + 1
         id = ('%s:%d'):format(owner, nextId)
     end
-    regs[id], changed = reg, true
+    regs[id], changed, index = reg, true, nil
     return id
 end
 
 function C.RemoveInteraction(id)
-    regs[id], changed = nil, true
+    regs[id], changed, index = nil, true, nil
 end
 
 function C.SetInteractionsDisabled(state)
@@ -168,13 +169,17 @@ end
 
 AddEventHandler('onResourceStop', function(resource)
     for id, reg in pairs(regs) do
-        if reg.owner == resource then regs[id], changed = nil, true end
+        if reg.owner == resource then regs[id], changed, index = nil, true, nil end
     end
 end)
 
 ---------------------------------------------------------------------------------------------------------------------
 -- Finding the spot to show
 ---------------------------------------------------------------------------------------------------------------------
+local function isLookedAt(entity)
+    return entity ~= nil and look.entity == entity and look.coords ~= nil
+end
+
 local function playerState()
     local ped = PlayerPedId()
     if IsEntityDead(ped) or IsPauseMenuActive() or IsNuiFocused() or not IsPlayerControlOn(PlayerId()) then return nil end
@@ -251,6 +256,27 @@ local function spotVisible(spot, ped)
     return canSee(eye, spot.pos, spot.entity) or canSee(eye, spot.pos + vec3(0.0, 0.0, 0.4), spot.entity)
 end
 
+-- Every ray is dear, so an answer is kept for a moment while neither the view nor the spot has moved. Just after a
+-- press it is kept shorter: that may have opened a door.
+local SIGHT_MS, SIGHT_USED_MS, SIGHT_MOVED = 1500, 400, 0.25
+local sights = {} -- by spot key
+
+local function hideUnseen(spots, ped, now)
+    local eye, kept = GetFinalRenderedCamCoord(), {}
+    local keep = now - lastUse < 3000 and SIGHT_USED_MS or SIGHT_MS
+    for key, spot in pairs(spots) do
+        if not spot.throughWalls and not isLookedAt(spot.entity) then
+            local sight = sights[key]
+            if not sight or now - sight.at >= keep or #(eye - sight.eye) > SIGHT_MOVED or #(spot.pos - sight.pos) > 0.1 then
+                sight = { at = now, eye = eye, pos = spot.pos, visible = spotVisible(spot, ped) }
+            end
+            kept[key] = sight
+            if not sight.visible then spots[key] = nil end
+        end
+    end
+    sights = kept
+end
+
 ---------------------------------------------------------------------------------------------------------------------
 -- Look mode: what the crosshair is on
 ---------------------------------------------------------------------------------------------------------------------
@@ -314,10 +340,6 @@ local function lookAtDoors(ped)
     return entity, at
 end
 
-local function isLookedAt(entity)
-    return entity ~= nil and look.entity == entity and look.coords ~= nil
-end
-
 -- On the crosshair: the thing itself is looked at.
 local function onCrosshair(spot)
     return spot.body and look.coords ~= nil and isLookedAt(spot.entity)
@@ -361,26 +383,129 @@ local function optionLabel(opt, entity)
 end
 
 -- Look mode: every object around by model, so two of the same next to each other both count and the crosshair picks.
--- One list for all registrations, kept until the player has moved two metres or a second has passed.
+-- One list for all registrations, kept until the player has moved two metres or a second has passed; three while
+-- the player stands still and uses nothing. What the crosshair is on is always in it.
 local AROUND = 12.0
-local around = { at = -FOUND_KEPT_MS, byModel = {} }
+local around = { at = -3 * FOUND_KEPT_MS, byModel = {} }
 
-local function objectsAround(hash, from, now)
-    if now - around.at >= FOUND_KEPT_MS or #(from - around.from) > 2.0 then
+local function addAround(object, model)
+    local list = around.byModel[model]
+    if not list then
+        list = {}
+        around.byModel[model] = list
+    end
+    for i = 1, #list do if list[i] == object then return end end
+    list[#list + 1] = object
+end
+
+local function objectsAround(from, now)
+    local moved = around.from and #(from - around.from) or 1000.0
+    local kept = (moved < 0.3 and now - lastUse > 3000) and 3 * FOUND_KEPT_MS or FOUND_KEPT_MS
+    if now - around.at >= kept or moved > 2.0 then
         around.at, around.from, around.byModel = now, from, {}
         for _, object in ipairs(GetGamePool('CObject')) do
-            if #(GetEntityCoords(object) - from) <= AROUND then
-                local model = GetEntityModel(object)
-                local list = around.byModel[model]
-                if not list then
-                    list = {}
-                    around.byModel[model] = list
+            if #(GetEntityCoords(object) - from) <= AROUND then addAround(object, GetEntityModel(object)) end
+        end
+    end
+    local looked = look.entity
+    if looked and DoesEntityExist(looked) and GetEntityType(looked) == TYPES.object and #(GetEntityCoords(looked) - from) <= AROUND then
+        addAround(looked, GetEntityModel(looked))
+    end
+    return around.byModel
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- Which registrations can matter here. There are hundreds on a server, spread over the whole map, and a scan only goes
+-- through the few that are close.
+---------------------------------------------------------------------------------------------------------------------
+local NEAR_MS, NEAR_MOVED = 1000, 4.0 -- the near ones are picked again after this long, or this far
+local MOVES = 15.0                    -- metres an entity may get closer meanwhile, or its bones be away from its middle
+local near = { at = -NEAR_MS, coords = {}, things = {} }
+
+local function sortRegs()
+    index = { coords = {}, things = {}, objects = {}, pools = {} }
+    local function pool(kind, reg)
+        local p = index.pools[kind]
+        if not p then
+            p = { regs = {}, has = {}, models = {}, onlyGlobal = true }
+            index.pools[kind] = p
+        end
+        if not p.has[reg] then
+            p.has[reg] = true
+            p.regs[#p.regs + 1] = reg
+        end
+        return p
+    end
+    for id, reg in pairs(regs) do
+        if reg.coords then
+            index.coords[#index.coords + 1] = reg
+        elseif reg.entity or reg.netId then
+            index.things[#index.things + 1] = { id = id, reg = reg }
+        elseif reg.global then
+            pool(reg.global == 'player' and 'ped' or reg.global, reg)
+        else
+            for hash, kind in pairs(reg.models) do
+                if kind == 'object' then
+                    local list = index.objects[hash] or {}
+                    index.objects[hash] = list
+                    list[#list + 1] = reg
+                else
+                    local p = pool(kind, reg)
+                    p.models[hash], p.onlyGlobal = true, false
                 end
-                list[#list + 1] = object
             end
         end
     end
-    return around.byModel[hash]
+end
+
+local function nearRegs(from, now)
+    if not index then
+        sortRegs()
+        near.at = now - NEAR_MS
+    end
+    if now - near.at < NEAR_MS and #(from - near.from) <= NEAR_MOVED then return near end
+    near = { at = now, from = from, coords = {}, things = {} }
+    local slack = (cfg.HintDistance or 3.0) + NEAR_MOVED
+    for _, reg in ipairs(index.coords) do
+        if #(reg.coords - from) <= reg.distance + slack then near.coords[#near.coords + 1] = reg end
+    end
+    for _, thing in ipairs(index.things) do
+        local reg = thing.reg
+        local entity = reg.entity
+        if entity then
+            if not DoesEntityExist(entity) then regs[thing.id], entity, index = nil, nil, nil end
+        elseif NetworkDoesNetworkIdExist(reg.netId) then
+            entity = NetworkGetEntityFromNetworkId(reg.netId)
+        end
+        if entity and entity ~= 0 then
+            local far = reg.offset and #vec3(reg.offset.x, reg.offset.y, reg.offset.z) or 0.0
+            if #(GetEntityCoords(entity) - from) <= reg.distance + slack + MOVES + far then near.things[#near.things + 1] = reg end
+        end
+    end
+    return near
+end
+
+-- The cars or people of a kind that may have options: { entity, model, player }. In look mode only those with an option for
+-- their model, since the ones for every car or person only show on the one that is looked at. Kept for a second.
+local CROWD_MS, CROWD = 1000, 12.0
+local crowds = {}
+
+local function crowd(kind, pool, from, now)
+    local kept = crowds[kind]
+    if not kept or kept.pool ~= pool or now - kept.at >= CROWD_MS or #(from - kept.from) > NEAR_MOVED then
+        kept = { pool = pool, at = now, from = from, list = {} }
+        crowds[kind] = kept
+        local all = not lookMode()
+        for _, entity in ipairs(GetGamePool(POOLS[kind])) do
+            if #(GetEntityCoords(entity) - from) <= CROWD + NEAR_MOVED + 6.0 then
+                local model = GetEntityModel(entity)
+                if all or pool.models[model] then
+                    kept.list[#kept.list + 1] = { entity = entity, model = model, player = kind == 'ped' and IsPedAPlayer(entity) }
+                end
+            end
+        end
+    end
+    return kept.list
 end
 
 local function scan(ped)
@@ -389,17 +514,6 @@ local function scan(ped)
     local inVehicle = IsPedInAnyVehicle(ped, false)
     local hint = aimMode() and (cfg.HintDistance or 3.0) or 0.0 -- dots show this much further out than the reach
     local spots = {}
-    local pools, pooled = {}, {}
-
-    local function pool(kind, reg)
-        pools[kind] = pools[kind] or {}
-        pooled[kind] = pooled[kind] or {}
-        if not pooled[kind][reg] then
-            pooled[kind][reg] = true
-            pools[kind][#pools[kind] + 1] = reg
-        end
-    end
-
     -- Adds the options of `reg` that apply to the spot, grouping registrations that share the same spot. A spot
     -- further out than the reach (aim mode, up to `hint` more) is kept without options: it only shows its dot.
     local function offer(reg, entity, pos, bone)
@@ -454,61 +568,53 @@ local function scan(ped)
         if pos then offer(reg, entity, pos, bone) end
     end
 
-    for id, reg in pairs(regs) do
-        if reg.coords then
-            offer(reg, nil, reg.coords)
-        elseif reg.entity then
-            if DoesEntityExist(reg.entity) then offerEntity(reg, reg.entity) else regs[id] = nil end
-        elseif reg.netId then
-            if NetworkDoesNetworkIdExist(reg.netId) then offerEntity(reg, NetworkGetEntityFromNetworkId(reg.netId)) end
-        elseif reg.global then
-            pool(reg.global == 'player' and 'ped' or reg.global, reg)
-        else
-            for hash, kind in pairs(reg.models) do
-                if kind == 'object' then
-                    if lookMode() then
-                        for _, object in ipairs(objectsAround(hash, from, now) or {}) do offerEntity(reg, object) end
-                    else
-                        offerEntity(reg, closestObject(reg, hash, from, now))
-                    end
-                else
-                    pool(kind, reg)
+    local looking = lookMode()
+    local close = nearRegs(from, now)
+    if not index then sortRegs() end -- something registered was gone
+    for _, reg in ipairs(close.coords) do offer(reg, nil, reg.coords) end
+    for _, reg in ipairs(close.things) do
+        local entity = reg.entity
+        if not entity and NetworkDoesNetworkIdExist(reg.netId) then entity = NetworkGetEntityFromNetworkId(reg.netId) end
+        offerEntity(reg, entity)
+    end
+
+    if next(index.objects) then
+        if looking then
+            for model, objects in pairs(objectsAround(from, now)) do
+                for _, reg in ipairs(index.objects[model] or {}) do
+                    for _, object in ipairs(objects) do offerEntity(reg, object) end
                 end
+            end
+        else
+            for hash, list in pairs(index.objects) do
+                for _, reg in ipairs(list) do offerEntity(reg, closestObject(reg, hash, from, now)) end
             end
         end
     end
 
-    -- Look mode: options for every car or person only show on the one looked at (offer), so the others need no work.
-    local looking = lookMode()
-    for kind, list in pairs(pools) do
-        local onlyLooked = looking
-        for _, reg in ipairs(list) do
-            if not reg.global then onlyLooked = false break end
+    local function offerPool(pool, one)
+        local entity = one.entity
+        if entity == ped or not DoesEntityExist(entity) or #(GetEntityCoords(entity) - from) > CROWD then return end
+        for _, reg in ipairs(pool.regs) do
+            local match
+            if reg.global and looking and not isLookedAt(entity) then match = false
+            elseif reg.global == 'player' then match = one.player
+            elseif reg.global == 'ped' then match = not one.player
+            elseif reg.global then match = true
+            else match = reg.models[one.model] ~= nil end
+            if match then offerEntity(reg, entity) end
         end
-        local entities
-        if onlyLooked then
-            local entity = look.entity
-            entities = entity and DoesEntityExist(entity) and GetEntityType(entity) == TYPES[kind] and { entity } or {}
-        else
-            entities = GetGamePool(POOLS[kind])
+    end
+
+    for kind, pool in pairs(index.pools) do
+        local looked = looking and look.entity or nil
+        if looked and not (DoesEntityExist(looked) and GetEntityType(looked) == TYPES[kind]) then looked = nil end
+        if looked then
+            offerPool(pool, { entity = looked, model = GetEntityModel(looked), player = kind == 'ped' and IsPedAPlayer(looked) })
         end
-        for _, entity in ipairs(entities) do
-            if entity ~= ped then
-                local center = GetEntityCoords(entity)
-                -- Cull by the entity's centre first; a bone can sit a few metres away from it (vehicles).
-                if #(center - from) <= 12.0 then
-                    local model = GetEntityModel(entity)
-                    local isPlayer = kind == 'ped' and IsPedAPlayer(entity)
-                    for _, reg in ipairs(list) do
-                        local match
-                        if reg.global and looking and not isLookedAt(entity) then match = false
-                        elseif reg.global == 'player' then match = isPlayer
-                        elseif reg.global == 'ped' then match = not isPlayer
-                        elseif reg.global then match = true
-                        else match = reg.models[model] == kind end
-                        if match then offerEntity(reg, entity) end
-                    end
-                end
+        if not looking or not pool.onlyGlobal then
+            for _, one in ipairs(crowd(kind, pool, from, now)) do
+                if one.entity ~= looked then offerPool(pool, one) end
             end
         end
     end
@@ -532,11 +638,7 @@ local function scan(ped)
         end
     end
 
-    if cfg.LineOfSight ~= false then
-        for key, spot in pairs(spots) do
-            if not spot.throughWalls and not isLookedAt(spot.entity) and not spotVisible(spot, ped) then spots[key] = nil end
-        end
-    end
+    if cfg.LineOfSight ~= false then hideUnseen(spots, ped, now) end
 
     -- The closest spot wins. The spot already shown is kept unless another one is clearly closer, so two spots at
     -- about the same distance do not flicker.
@@ -811,18 +913,21 @@ local function wantDot(key, spot, at, size, alpha)
     dot.spot, dot.at, dot.wantedSize, dot.wanted, dot.judged = spot, at, size, alpha, judged
 end
 
+-- The dots are drawn every frame, but once they have grown to their size only what the game needs for that is done.
 local function drawDot(size, alpha, x, y, aspect)
     local h = size / 1080.0
     DrawSprite(DOT_TXD, DOT, x, y, h / aspect, h, 0.0, 232, 217, 176, math.floor(alpha)) -- the theme's sand
 end
 
-local function drawDots()
-    local aspect, step = Core.Menu.Aspect(), math.min(1.0, GetFrameTime() * 14.0)
+local function drawDots(aspect, step)
     local drawn = 0
     for key, dot in pairs(dots) do
         local wanted = dot.judged == judged and dot.wanted or 0.0
-        dot.alpha = dot.alpha + (wanted - dot.alpha) * (wanted > 0.0 and step or math.min(1.0, step * 2.0))
-        dot.size = dot.size + (dot.wantedSize - dot.size) * step
+        if dot.alpha ~= wanted or dot.size ~= dot.wantedSize then
+            dot.alpha = dot.alpha + (wanted - dot.alpha) * (wanted > 0.0 and step or math.min(1.0, step * 2.0))
+            dot.size = dot.size + (dot.wantedSize - dot.size) * step
+            if math.abs(dot.alpha - wanted) < 1.0 and math.abs(dot.size - dot.wantedSize) < 0.05 then dot.alpha, dot.size = wanted, dot.wantedSize end
+        end
         if dot.alpha < 4.0 and wanted == 0.0 then
             dots[key] = nil
         elseif drawn < MAX_DOTS then
@@ -832,10 +937,11 @@ local function drawDots()
             drawDot(dot.size, dot.alpha, 0.0, 0.0, aspect)
         end
     end
-    return drawn > 0, aspect, step
+    return drawn > 0
 end
 
 local function drawCrosshair(aspect, step)
+    if cross.wanted == 0.0 and cross.alpha < 4.0 then return false end
     cross.alpha = cross.alpha + (cross.wanted - cross.alpha) * step
     if cross.alpha < 4.0 then return cross.wanted > 0.0 end
     drawDot(cross.size, cross.alpha, 0.5, 0.5, aspect)
@@ -938,7 +1044,7 @@ end
 local still = {} -- how things were at the last scan
 
 -- Nothing to judge again: the view has not moved since last time. Things around may have, so not for longer than REST_MS.
-local REST_MS = 200
+local REST_MS = 300
 local rest = { at = 0 }
 
 local function isAtRest(now)
@@ -949,9 +1055,9 @@ local function isAtRest(now)
     return false
 end
 
--- Is a new scan needed? Every ScanInterval, and half as often while neither the player nor the view has moved.
+-- Is a new scan needed? Every ScanInterval, and a third as often while neither the player nor the view has moved.
 local function scanDue(ped, now)
-    if now >= nextScan + (cfg.ScanInterval or 200) then return true end
+    if now >= nextScan + 2 * (cfg.ScanInterval or 200) then return true end
     if now < nextScan then return false end
     if changed or now - lastUse < 1500 or look.entity ~= still.entity or look.door ~= still.door then return true end
     if #(GetEntityCoords(ped) - still.from) > 0.15 then return true end
@@ -1010,41 +1116,48 @@ local function judge(ped, now)
     if current and (pin or oxLib()) then sync(selectedIndex()) else hide() end
 end
 
+-- One frame of what is on the screen. True: the next frame is needed too.
+local function drawFrame()
+    local menu = Core.Menu.IsBusy()
+    if not menu and not current and not next(dots) and cross.wanted == 0.0 and cross.alpha < 4.0 then return false end
+    local pinned
+    if current and pin and shown and not shown.ox then
+        pinned = pinPosition()
+        if not pinned then setCurrent(nil) hide() end -- it was deleted
+    end
+    local aspect, step = Core.Menu.Aspect(), math.min(1.0, GetFrameTime() * 14.0)
+    local dotted = drawDots(aspect, step)
+    local busy = menu and Core.Menu.Draw(pinned)
+    if dotted or busy then ClearDrawOrigin() end
+    local drawing = drawCrosshair(aspect, step) or dotted or busy
+    if current and shown then
+        readKeys()
+        drawing = true
+    end
+    return drawing
+end
+
 CreateThread(function()
     if cfg.Enabled == false then return end
     loadDot()
     if not oxLib() then Core.Menu.Create() end
-    local alone = 0 -- ms until the next look when nothing was near
 
     while true do
         local now = GetGameTimer()
         if now >= nextJudge then
             local ped = not disabled and next(regs) and playerState()
+            local pause = cfg.ScanInterval or 200 -- until the next look, when nothing is near
             if ped then
-                if not isAtRest(now) then judge(ped, now) end
-                alone = (look.entity or next(spots)) and JUDGE_MS or (cfg.ScanInterval or 200)
+                local resting = isAtRest(now)
+                if not resting then judge(ped, now) end
+                if next(spots) then pause = resting and 2 * JUDGE_MS or JUDGE_MS elseif look.entity and not resting then pause = JUDGE_MS end
             else
                 spots, look, judged, cross.wanted, rest.cam = {}, {}, judged + 1, 0.0, nil
                 setCurrent(nil)
                 hide()
-                alone = cfg.ScanInterval or 200
             end
-            nextJudge = now + alone
+            nextJudge = now + pause
         end
-
-        local pinned
-        if current and pin and shown and not shown.ox then
-            pinned = pinPosition()
-            if not pinned then setCurrent(nil) hide() end -- it was deleted
-        end
-        local dotted, aspect, step = drawDots()
-        local busy = Core.Menu.Draw(pinned)
-        if dotted or busy then ClearDrawOrigin() end
-        if drawCrosshair(aspect, step) or dotted or busy then alone = 0 end
-        if current and shown then
-            readKeys()
-            alone = 0
-        end
-        Wait(alone == 0 and 0 or math.max(0, nextJudge - GetGameTimer()))
+        Wait(drawFrame() and 0 or math.max(0, nextJudge - GetGameTimer()))
     end
 end)

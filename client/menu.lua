@@ -125,6 +125,14 @@ local function draw(slot, now)
     DrawSprite(slot.dict, 'menu', layout.x + slot.dx, layout.y + slot.dy, layout.spriteW, layout.spriteH, 0.0, 255, 255, 255, 255)
 end
 
+--- Is a menu open or fading? If not, there is nothing to draw.
+function Menu.IsBusy()
+    if open then return true end
+    local now = GetGameTimer()
+    for _, slot in ipairs(slots) do if now < slot.freeAt then return true end end
+    return false
+end
+
 --- Every frame while a menu is open or fading.
 ---@param at vector3? where the open one is
 ---@return boolean busy something was drawn or will be
