@@ -356,6 +356,14 @@ prints a console notice for the ones whose fxmanifest `version` is behind. A res
 in its fxmanifest. Turn it off with `Config.VersionCheck = false`, or skip one resource with
 `yecoyz_version_check 'no'` in its fxmanifest. The URL can be overridden with the `yecoyz_version_url` convar.
 
+### Usage report
+
+A minute after start and every 12 hours, Core also sends the names and versions of the running `yecoyz_*` resources to
+`https://yecoyz.com/api/usage`, so we know what is in use and which versions need support. So that a server isn't counted
+twice, it sends a random id kept in its KVP and its port, and yecoyz.com keeps a one-way hash of the IP address and port,
+never the address itself. No server name, licence key or player data is sent. The report is part of Core and has no
+setting; `Config.VersionCheck` only controls the update notice.
+
 ## UI
 
 The NUI page is in `web/` (React + Vite, built from the shared `yecoyz_uilibrary` components). `web/dist` is committed,

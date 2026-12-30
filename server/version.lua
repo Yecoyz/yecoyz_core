@@ -2,8 +2,15 @@
 -- console message for the ones that are behind. Scripts need nothing extra, only a `version` in their fxmanifest.
 --   Turn it off:            Config.VersionCheck = false
 --   Skip a single resource: yecoyz_version_check 'no'   in that resource's fxmanifest
+--
+-- Usage report: also tells yecoyz.com which yecoyz_* resources run here and in which version, so we know what is in use
+-- and which versions need support. Sent with a random id and the server's port, so a server isn't counted twice; no
+-- server name, licence key or players. It is always on and doesn't depend on Config.VersionCheck.
 local API = GetConvar('yecoyz_version_url', 'https://yecoyz.com/api/version')
+local USAGE_API = 'https://yecoyz.com/api/usage'
 local CACHE_MS = 30 * 60 * 1000
+local USAGE_DELAY_MS = 60 * 1000 -- after start, so every resource is up and restarts are sent together
+local USAGE_EVERY_MS = 12 * 60 * 60 * 1000
 
 local cache = {} -- resource -> { at = ms, data = table|false }
 local notified = {} -- 'resource@version' -> true, so a restart doesn't print the same notice twice
@@ -24,10 +31,13 @@ local function isNewer(latest, current)
     return false
 end
 
+local function isRunning(name)
+    return name:sub(1, 7) == 'yecoyz_' and GetResourceState(name) == 'started' and parse(GetResourceMetadata(name, 'version', 0)) ~= nil
+end
+
+-- Running, and not opted out of the update notice
 local function wanted(name)
-    if name:sub(1, 7) ~= 'yecoyz_' or GetResourceState(name) ~= 'started' then return false end
-    if (GetResourceMetadata(name, 'yecoyz_version_check', 0) or ''):lower() == 'no' then return false end
-    return parse(GetResourceMetadata(name, 'version', 0)) ~= nil
+    return isRunning(name) and (GetResourceMetadata(name, 'yecoyz_version_check', 0) or ''):lower() ~= 'no'
 end
 
 local function report(name, latest)
@@ -75,6 +85,36 @@ local function check(names)
     end, 'GET', '', { ['Accept'] = 'application/json' })
 end
 
+local function findResources(filter)
+    local names = {}
+    for i = 0, GetNumResources() - 1 do
+        local name = GetResourceByFindIndex(i)
+        if name and filter(name) then names[#names + 1] = name end
+    end
+    return names
+end
+
+-- Random id kept in this server's KVP, so the same server isn't counted twice. yecoyz.com also compares the address,
+-- for when the KVP is wiped.
+local function getUsageId()
+    local id = GetResourceKvpString('usage:id')
+    if id and id:match('^%x+$') and #id == 32 then return id end
+    local hex = {}
+    for i = 1, 32 do hex[i] = ('%x'):format(math.random(0, 15)) end
+    id = table.concat(hex)
+    SetResourceKvp('usage:id', id)
+    return id
+end
+
+local function reportUsage()
+    local versions = {}
+    for _, name in ipairs(findResources(isRunning)) do versions[name] = GetResourceMetadata(name, 'version', 0) end
+    if not next(versions) then return end
+    PerformHttpRequest(USAGE_API, function(status)
+        if status ~= 204 then Core.Debug(('usage report failed (HTTP %s)'):format(tostring(status))) end
+    end, 'POST', json.encode({ server = getUsageId(), port = GetConvarInt('netPort', 30120), scripts = versions }), { ['Content-Type'] = 'application/json' })
+end
+
 if Config.VersionCheck ~= false then
     local ready = false
 
@@ -82,12 +122,7 @@ if Config.VersionCheck ~= false then
     CreateThread(function()
         Wait(5000)
         ready = true
-        local names = {}
-        for i = 0, GetNumResources() - 1 do
-            local name = GetResourceByFindIndex(i)
-            if name and wanted(name) then names[#names + 1] = name end
-        end
-        check(names)
+        check(findResources(wanted))
     end)
 
     -- Resources (re)started later, e.g. after an update.
@@ -98,3 +133,23 @@ if Config.VersionCheck ~= false then
         end)
     end)
 end
+
+local usageQueued = false
+
+CreateThread(function()
+    Wait(USAGE_DELAY_MS)
+    while true do
+        reportUsage()
+        Wait(USAGE_EVERY_MS)
+    end
+end)
+
+-- An update usually means a restart of one resource: send the new version soon after, not in 12 hours.
+AddEventHandler('onResourceStart', function(name)
+    if usageQueued or name:sub(1, 7) ~= 'yecoyz_' or name == GetCurrentResourceName() then return end
+    usageQueued = true
+    SetTimeout(USAGE_DELAY_MS, function()
+        usageQueued = false
+        reportUsage()
+    end)
+end)
